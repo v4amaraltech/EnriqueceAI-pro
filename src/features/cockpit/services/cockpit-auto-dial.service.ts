@@ -22,7 +22,7 @@ import {
   type RecentUserCall,
 } from '../utils/auto-dial-rules';
 import { AUTO_DIAL_RPC_OVERRIDES, SIGNAL_CHUNK_SIZE, chunk } from '../utils/cold-lead-order';
-import { pickCockpitLead, type CockpitTier } from '../utils/next-call-pick';
+import type { CockpitTier } from '../utils/next-call-pick';
 import { RECOVERY_BLOCKED_REASON_NAMES, isNoResumeReason, type AutoDialQueue } from '../utils/recovery-queue';
 import { isRealConversation } from '../utils/real-conversation';
 import { fetchCockpitCandidates } from './cockpit-candidates.service';
@@ -236,13 +236,49 @@ export type PickAutoDialResult =
   | { kind: 'empty' }
   | { kind: 'error' };
 
+/** Um elegível da fila já ordenada. `result` só vem quando a ordem do quente o calculou (o frio e o retorno o leem sob demanda). */
+export interface AutoDialQueueEntry {
+  leadId: string;
+  tier: 'callback' | 'hot' | 'cold';
+  result?: PriorityResult;
+  /** Motivo do quente (primeira razão da prioridade); null nos demais. */
+  reason: string | null;
+  /** Ligações do lead hoje (qualquer origem, contando as simuladas da sessão). */
+  callsToday: number;
+}
+
+/** Quem ficou DE FORA da fila agora, só contagens. Ganho e "não retomar" nunca entram aqui. */
+export interface AutoDialQueueOutside {
+  /** Já fizeram as tentativas do dia. */
+  attempts: number;
+  /** Ligados há menos de 1 h. */
+  gap: number;
+  /** Quando o primeiro do intervalo é liberado (ms); null se ninguém espera só o intervalo. */
+  nextReleaseAt: number | null;
+  /** Conversaram hoje. */
+  talkedToday: number;
+  /** Com bloqueio de contato. */
+  hold: number;
+}
+
+export type RankAutoDialResult =
+  | { kind: 'error' }
+  | {
+      kind: 'ok';
+      /** Os elegíveis em ordem de discagem (retorno vencido, quente confirmado, base), cortados em `limit`. */
+      ordered: AutoDialQueueEntry[];
+      outside: AutoDialQueueOutside;
+      /** Se ninguém está elegível mas há quem espere só o intervalo: quando (ms). */
+      waitingUntil: number | null;
+    };
+
 /**
- * Próximo lead elegível AGORA (FR-3, FR-4, FR-5, FR-9b, FR-10, FR-17). Chama a RPC do #641 com os overrides do
+ * A fila ORDENADA dos elegíveis AGORA (FR-3, FR-4, FR-5, FR-9b, FR-10, FR-17). Chama a RPC do #641 com os overrides do
  * motor (teto 3, `cold_limit` 1000), aplica no TypeScript as regras de `auto-dial-rules.ts` (3/dia, 1 h,
- * bloqueios `total`+`prospeccao`, atendido hoje) e escolhe quente confirmado primeiro, senão o menor `cold_rank`.
- * `waiting` = todos os livres estão só esperando o intervalo de 1 h.
+ * bloqueios `total`+`prospeccao`, atendido hoje) e ordena: retorno vencido (o mais antigo primeiro), quente confirmado,
+ * depois o menor `cold_rank`. É a MESMA lógica da escolha do motor: `pickAutoDialLead` é o primeiro desta lista.
  */
-export async function pickAutoDialLead(input: {
+export async function rankAutoDialQueue(input: {
   viewer: CockpitViewer;
   now: Date;
   /** Fila: 'normal' (padrão, a do #641) ou 'recovery' (perdidos, perda mais recente primeiro). */
@@ -251,7 +287,10 @@ export async function pickAutoDialLead(input: {
   simulatedAttempts?: SimulatedAttempts;
   rules?: AutoDialRules;
   client?: SupabaseClient;
-}): Promise<PickAutoDialResult> {
+  /** Quantos devolver (padrão 1). */
+  limit?: number;
+}): Promise<RankAutoDialResult> {
+  const limit = Math.max(1, input.limit ?? 1);
   const { viewer, now } = input;
   const rules = input.rules ?? AUTO_DIAL_RULES;
   try {
@@ -296,9 +335,11 @@ export async function pickAutoDialLead(input: {
       return d.allowed || d.code === 'gap';
     });
     // Ganho e "não retomar" saem AQUI (também o retorno vencido deles): nunca chegam a ser escolhidos (D1/D2).
-    const unavailable = await loadUnavailableLeadIds(client, viewer.orgId, cheap.map((r) => r.leadId), input.queue);
+    const unavailable = await loadUnavailableLeadIds(client, viewer.orgId, rows.map((r) => r.leadId), input.queue);
     if (!unavailable) return { kind: 'error' };
     const live = cheap.filter((r) => !unavailable.has(r.leadId));
+    const cheapIds = new Set(cheap.map((r) => r.leadId));
+    const attemptsOut = rows.filter((r) => !cheapIds.has(r.leadId) && !unavailable.has(r.leadId)).length;
     const ids = live.map((r) => r.leadId);
 
     // 2) Bloqueios (total + prospeccao) e atendido hoje, em blocos de 100 ids. Erro = falha fechada (NFR-4).
@@ -330,25 +371,39 @@ export async function pickAutoDialLead(input: {
     }
 
     // 3) Quem passou e quem só espera o intervalo.
-    const eligible = live.filter((r) => evaluateLeadEligibility(stats.get(r.leadId)!, now, rules).allowed);
-    if (eligible.length === 0) {
-      const until = nextReleaseAt(
-        live.map((r) => stats.get(r.leadId)!),
-        now,
-        rules,
-      );
-      return until === null ? { kind: 'empty' } : { kind: 'waiting', until };
-    }
+    const decisions = new Map(live.map((r) => [r.leadId, evaluateLeadEligibility(stats.get(r.leadId)!, now, rules)] as const));
+    const eligible = live.filter((r) => decisions.get(r.leadId)!.allowed);
+    const codeCount = (code: string) => live.filter((r) => {
+      const d = decisions.get(r.leadId)!;
+      return !d.allowed && d.code === code;
+    }).length;
+    const releaseAt = nextReleaseAt(
+      live.map((r) => stats.get(r.leadId)!),
+      now,
+      rules,
+    );
+    const outside: AutoDialQueueOutside = {
+      attempts: attemptsOut,
+      gap: codeCount('gap'),
+      nextReleaseAt: releaseAt,
+      talkedToday: codeCount('answered_today'),
+      hold: codeCount('held'),
+    };
+    const entry = (leadId: string, tier: AutoDialQueueEntry['tier'], result?: PriorityResult): AutoDialQueueEntry => ({
+      leadId,
+      tier,
+      ...(result ? { result } : {}),
+      reason: tier === 'hot' ? (result?.reasons[0]?.label ?? null) : null,
+      callsToday: stats.get(leadId)?.callsToday ?? 0,
+    });
+    if (eligible.length === 0) return { kind: 'ok', ordered: [], outside, waitingUntil: releaseAt };
 
     // 3b) Retorno vencido vai ao TOPO (o mais antigo primeiro), ainda respeitando bloqueio, dono e as 3 tentativas.
-    const dueFirst = eligible
+    const ordered: AutoDialQueueEntry[] = eligible
       .filter((r) => stats.get(r.leadId)!.callbackDue)
-      .sort((a, b) => (callbacks.get(a.leadId) ?? 0) - (callbacks.get(b.leadId) ?? 0) || a.leadId.localeCompare(b.leadId))[0];
-    if (dueFirst) {
-      const own = (await loadSignalsInChunks(client, viewer.orgId, [dueFirst.leadId], now))?.get(dueFirst.leadId);
-      if (!own) return { kind: 'error' };
-      return { kind: 'picked', leadId: dueFirst.leadId, tier: 'hot', result: computeCallPriority(own, now), callback: true };
-    }
+      .sort((a, b) => (callbacks.get(a.leadId) ?? 0) - (callbacks.get(b.leadId) ?? 0) || a.leadId.localeCompare(b.leadId))
+      .map((r) => entry(r.leadId, 'callback'));
+    if (ordered.length >= limit) return { kind: 'ok', ordered: ordered.slice(0, limit), outside, waitingUntil: null };
 
     // 4) Quente confirmado primeiro; senão o menor cold_rank (mesma escolha do #641, FR-3).
     const hotRows = eligible.filter((r) => r.maybeHot);
@@ -358,17 +413,54 @@ export async function pickAutoDialLead(input: {
       hotRows.map((r) => ({ leadId: r.leadId, updatedAt: r.updatedAt, signals: signals.get(r.leadId) ?? [] })),
       now,
     );
-    const cold = eligible.flatMap((r) => (r.coldRank == null ? [] : [{ leadId: r.leadId, coldRank: r.coldRank }]));
-    const pick = pickCockpitLead({ hot, cold });
-    if (!pick) return { kind: 'empty' };
+    const listed = new Set(ordered.map((e) => e.leadId));
+    for (const h of hot) {
+      if (h.result.interest > 0 && !listed.has(h.leadId)) {
+        ordered.push(entry(h.leadId, 'hot', h.result));
+        listed.add(h.leadId);
+      }
+    }
+    const hotResult = new Map(hot.map((h) => [h.leadId, h.result] as const));
+    const cold = eligible
+      .flatMap((r) => (r.coldRank == null || listed.has(r.leadId) ? [] : [{ leadId: r.leadId, coldRank: r.coldRank }]))
+      .sort((a, b) => a.coldRank - b.coldRank || a.leadId.localeCompare(b.leadId));
+    for (const c of cold) ordered.push(entry(c.leadId, 'cold', hotResult.get(c.leadId)));
+    return { kind: 'ok', ordered: ordered.slice(0, limit), outside, waitingUntil: null };
+  } catch (err) {
+    console.error('[cockpit-auto-dial] pick:', err instanceof Error ? err.message : 'erro');
+    return { kind: 'error' };
+  }
+}
 
-    let result = hot.find((h) => h.leadId === pick.leadId)?.result;
+/**
+ * Próximo lead elegível AGORA: o primeiro de `rankAutoDialQueue` (limit 1). `waiting` = todos os livres estão só
+ * esperando o intervalo de 1 h.
+ */
+export async function pickAutoDialLead(input: {
+  viewer: CockpitViewer;
+  now: Date;
+  queue?: AutoDialQueue;
+  excludeLeadIds?: string[];
+  simulatedAttempts?: SimulatedAttempts;
+  rules?: AutoDialRules;
+  client?: SupabaseClient;
+}): Promise<PickAutoDialResult> {
+  try {
+    const client = input.client ?? createServiceRoleClient();
+    const ranked = await rankAutoDialQueue({ ...input, client, limit: 1 });
+    if (ranked.kind === 'error') return { kind: 'error' };
+    const first = ranked.ordered[0];
+    if (!first) return ranked.waitingUntil === null ? { kind: 'empty' } : { kind: 'waiting', until: ranked.waitingUntil };
+    const { viewer, now } = input;
+    if (first.tier === 'hot' && first.result) return { kind: 'picked', leadId: first.leadId, tier: 'hot', result: first.result };
+    let result = first.result;
     if (!result) {
-      const own = signals.get(pick.leadId) ?? (await loadSignalsInChunks(client, viewer.orgId, [pick.leadId], now))?.get(pick.leadId);
+      const own = (await loadSignalsInChunks(client, viewer.orgId, [first.leadId], now))?.get(first.leadId);
       if (!own) return { kind: 'error' };
       result = computeCallPriority(own, now);
     }
-    return { kind: 'picked', leadId: pick.leadId, tier: pick.tier, result };
+    if (first.tier === 'callback') return { kind: 'picked', leadId: first.leadId, tier: 'hot', result, callback: true };
+    return { kind: 'picked', leadId: first.leadId, tier: 'cold', result };
   } catch (err) {
     console.error('[cockpit-auto-dial] pick:', err instanceof Error ? err.message : 'erro');
     return { kind: 'error' };
