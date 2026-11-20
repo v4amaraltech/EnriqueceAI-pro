@@ -9,7 +9,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { from } from '@/lib/supabase/from';
 import { remainingSlots } from '@/lib/utils/plan-limits';
 
-import { enrichPerson, apolloPhoneTipo, type ApolloPersonFull } from '../services/apollo.service';
+import { enrichPerson, apolloPhonesOf, type ApolloPersonFull } from '../services/apollo.service';
 import { logLeadEventBulk } from './log-lead-event';
 import { getApolloApiKey, buildApolloWebhookUrl } from '../services/apollo-key.service';
 
@@ -299,16 +299,13 @@ function mapApolloToLead(
   const phone = person.phone_numbers?.[0]?.raw_number ?? person.sanitized_phone ?? null;
   const org = person.organization;
 
-  // All phones with explicit type → phones JSONB
-  const allPhones: Array<{ tipo: string; numero: string }> = [];
-  if (person.phone_numbers && person.phone_numbers.length > 0) {
-    for (const pn of person.phone_numbers) {
-      allPhones.push({ tipo: apolloPhoneTipo(pn.type), numero: pn.raw_number });
-    }
-  } else if (phone) {
-    // Only sanitized_phone available — default to celular
-    allPhones.push({ tipo: 'celular', numero: phone });
-  }
+  // Todos os telefones com tipo → phones JSONB. Inclui o telefone da sede
+  // como `fixo` (recepção): em 15/10, 9 de 16 leads da cadência BDR v3 vieram
+  // sem nenhum número porque o Apollo não tinha telefone direto da pessoa e o
+  // da empresa era descartado aqui. `telefone` (escalar) continua sendo só o
+  // número direto — a deduplicação por sufixo usa ele, e dois contatos da
+  // mesma empresa não podem virar "duplicados" pelo telefone da recepção.
+  const allPhones: Array<{ tipo: string; numero: string }> = apolloPhonesOf(person);
 
   return {
     org_id: orgId,

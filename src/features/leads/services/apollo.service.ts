@@ -61,6 +61,9 @@ export interface ApolloOrganization {
   city: string | null;
   state: string | null;
   country: string | null;
+  /** Telefone da sede (recepção), vem no `organization` do /people/match sem crédito extra. */
+  phone?: string | null;
+  primary_phone?: { number?: string | null; sanitized_number?: string | null; source?: string | null } | null;
 }
 
 export interface ApolloPhoneNumber {
@@ -90,6 +93,38 @@ export interface ApolloPersonFull {
   email: string | null;
   sanitized_phone: string | null;
   phone_numbers: ApolloPhoneNumber[] | null;
+}
+
+export interface ApolloPhone {
+  tipo: 'celular' | 'fixo';
+  numero: string;
+}
+
+/**
+ * Todos os telefones utilizáveis da resposta do /people/match, em ordem de
+ * prioridade: números diretos da pessoa (`phone_numbers`, `sanitized_phone`)
+ * e, por último, o telefone da sede da empresa como `fixo` — é o número da
+ * recepção, que o BDR usa para "ligar pela recepção" (`lead_telefone_fixo`
+ * do `claim_due_steps`). Deduplica pelos dígitos, para "+55 11 3000-0000" e
+ * "+551130000000" não virarem dois contatos.
+ */
+export function apolloPhonesOf(person: Pick<ApolloPersonFull, 'phone_numbers' | 'sanitized_phone' | 'organization'>): ApolloPhone[] {
+  const out: ApolloPhone[] = [];
+  const seen = new Set<string>();
+  const push = (numero: string | null | undefined, tipo: 'celular' | 'fixo') => {
+    const trimmed = numero?.trim();
+    if (!trimmed) return;
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length < 8 || seen.has(digits)) return;
+    seen.add(digits);
+    out.push({ tipo, numero: trimmed });
+  };
+
+  for (const pn of person.phone_numbers ?? []) push(pn.raw_number, apolloPhoneTipo(pn.type));
+  push(person.sanitized_phone, 'celular');
+  const org = person.organization;
+  push(org?.primary_phone?.number ?? org?.phone, 'fixo');
+  return out;
 }
 
 export interface ApolloSearchResult {

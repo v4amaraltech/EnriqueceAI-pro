@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { decrypt } from '@/lib/security/encryption';
 import { getEnv } from '@/config/env';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -11,7 +13,15 @@ import { from } from '@/lib/supabase/from';
  */
 export async function getApolloApiKey(orgId: string): Promise<string | null> {
   const supabase = await createServerSupabaseClient();
+  return getApolloApiKeyWith(supabase, orgId);
+}
 
+/**
+ * Mesma busca, com o cliente de quem chama — o motor de cadência roda no cron
+ * com service role, sem cookie de sessão, então o cliente de servidor não
+ * enxergaria a conexão (RLS).
+ */
+export async function getApolloApiKeyWith(supabase: SupabaseClient, orgId: string): Promise<string | null> {
   const { data } = (await from(supabase, 'apollo_connections')
     .select('api_key_encrypted')
     .eq('org_id', orgId)
