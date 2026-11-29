@@ -1,3 +1,5 @@
+import { scrubEvolutionWebhook } from '@/lib/sentry/scrub-evolution-webhook';
+
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const Sentry = await import('@sentry/nextjs');
@@ -6,6 +8,8 @@ export async function register() {
       tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 1.0,
       environment: process.env.NODE_ENV,
       enabled: !!process.env.SENTRY_DSN,
+      beforeSend: scrubEvolutionWebhook,
+      beforeSendTransaction: scrubEvolutionWebhook,
     });
   }
 

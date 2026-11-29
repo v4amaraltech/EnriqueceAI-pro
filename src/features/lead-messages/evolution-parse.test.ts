@@ -48,3 +48,27 @@ describe('mídia e corpo', () => {
     })).toBe('resposta');
   });
 });
+
+describe('contato @lid', () => {
+  const parse = (key: Record<string, unknown>) =>
+    parseEvolutionUpsert(
+      { key: { id: 'L1', remoteJid: '123456789012345@lid', fromMe: false, ...key }, message: { conversation: 'oi' } },
+      null,
+    );
+
+  it.each([
+    ['remoteJidAlt', { remoteJidAlt: '5511999998888@s.whatsapp.net' }],
+    ['remoteJidAlt em mensagem enviada', { fromMe: true, remoteJidAlt: '5511999998888@s.whatsapp.net' }],
+    ['senderPn em mensagem recebida', { senderPn: '5511999998888@s.whatsapp.net' }],
+  ])('usa o número real de %s', (_name, key) => {
+    expect(parse(key)).toMatchObject({ phone: '5511999998888', lidWithoutNumber: false });
+  });
+
+  it.each([
+    ['sem campo alternativo', {}],
+    ['alternativo que também é lid', { remoteJidAlt: '999999999999999@lid' }],
+    ['senderPn em mensagem enviada (seria o nosso)', { fromMe: true, senderPn: '5511888887777@s.whatsapp.net' }],
+  ])('%s: não usa os dígitos do lid', (_name, key) => {
+    expect(parse(key)).toMatchObject({ phone: '', lidWithoutNumber: true });
+  });
+});

@@ -9,6 +9,8 @@ export interface ParsedEvolutionMessage {
   media: LeadMessageMedia | null;
   occurredAt: string | null;
   skip: 'group' | 'broadcast' | null;
+  /** Veio só como @lid, sem o número: não há como saber se é lead. `phone` fica vazio. */
+  lidWithoutNumber: boolean;
 }
 
 const MEDIA_KEYS: Array<{ key: string; type: string }> = [
@@ -50,6 +52,20 @@ function mediaOf(message: Record<string, unknown>, messageId: string): { text: s
   return { text, media: null };
 }
 
+const digitsOfJid = (jid: string): string =>
+  (jid.split('@')[0] ?? '').split(':')[0]?.replace(/\D/g, '') ?? '';
+
+/**
+ * Número real de um contato `@lid` (os dígitos do lid NÃO são telefone).
+ * `remoteJidAlt`: campo da Evolution 2.3.7 (Baileys 7). `senderPn`: Baileys 6.7, só vale em
+ * mensagem recebida (na enviada seria o nosso número).
+ */
+function realNumberOfLid(key: Record<string, unknown>): string {
+  const candidates = [key.remoteJidAlt, key.fromMe === true ? null : key.senderPn];
+  const jid = candidates.find((v): v is string => typeof v === 'string' && v.endsWith('@s.whatsapp.net'));
+  return jid ? digitsOfJid(jid) : '';
+}
+
 /** Lê uma mensagem do messages.upsert. Grupo e status não viram conversa. */
 export function parseEvolutionUpsert(data: unknown, occurredAt: string | null): ParsedEvolutionMessage | null {
   const msg = firstMessage(data);
@@ -59,7 +75,8 @@ export function parseEvolutionUpsert(data: unknown, occurredAt: string | null): 
   const remoteJid = typeof key.remoteJid === 'string' ? key.remoteJid : '';
   if (!messageId || !remoteJid) return null;
   const skip = remoteJid.endsWith('@g.us') ? 'group' : remoteJid.includes('broadcast') ? 'broadcast' : null;
-  const phone = (remoteJid.split('@')[0] ?? '').split(':')[0]?.replace(/\D/g, '') ?? '';
+  const isLid = remoteJid.endsWith('@lid');
+  const phone = isLid ? realNumberOfLid(key) : digitsOfJid(remoteJid);
   const message = asRecord(msg.message) ?? {};
   const content = mediaOf(message, messageId);
   const stamp = typeof msg.messageTimestamp === 'number'
@@ -74,5 +91,6 @@ export function parseEvolutionUpsert(data: unknown, occurredAt: string | null): 
     media: content.media,
     occurredAt: stamp,
     skip,
+    lidWithoutNumber: isLid && !phone,
   };
 }
