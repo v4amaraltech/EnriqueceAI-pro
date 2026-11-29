@@ -14,6 +14,7 @@ import { getWhatsAppInstanceByName, updateWhatsAppInstanceByName, eventExists, c
 import { parseInboundMessage, captureInboundReply } from "../_shared/whatsapp-reply.ts";
 import { captureInboundConsent } from "../_shared/consent-capture.ts";
 import { buildEvolutionEventId, isMessageEvent } from "../_shared/evolution-events.ts";
+import { forwardMessageUpsert } from "../_shared/evolution-forward.ts";
 serve(async (req)=>{
   // Handle CORS preflight
   const corsResponse = handleCors(req);
@@ -64,6 +65,14 @@ serve(async (req)=>{
         duplicate: true
       });
     }
+    // Repasse das mensagens para o app (só com as duas variáveis definidas). Não é aguardado
+    // e nunca lança: não muda o que esta função faz nem a resposta dela.
+    const forward = forwardMessageUpsert(payload, {
+      url: Deno.env.get("EVOLUTION_MESSAGES_FORWARD_URL"),
+      secret: Deno.env.get("EVOLUTION_MESSAGES_WEBHOOK_SECRET"),
+    });
+    // waitUntil mantém a função viva até o repasse terminar, depois da resposta.
+    if (forward) (globalThis as any).EdgeRuntime?.waitUntil(forward);
     // Processar evento conforme tipo
     switch(event){
       case "CONNECTION_UPDATE":
@@ -145,7 +154,7 @@ serve(async (req)=>{
             if (result.status === "recorded") {
               console.log(`[evolution-webhook] WhatsApp reply recorded lead=${result.leadId} instance=${instanceName}`);
             } else if (result.status === "no_lead") {
-              console.warn(`[evolution-webhook] Inbound WhatsApp with no matching lead phone=${reply.phone} org=${orgId}`);
+              console.warn(`[evolution-webhook] Inbound WhatsApp with no matching lead org=${orgId}`);
             }
           }
           break;

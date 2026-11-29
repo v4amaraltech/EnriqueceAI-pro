@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = vi.fn();
+const quarantine = vi.fn();
 
 vi.mock('@/features/lead-messages/inbound', () => ({
   storeOrQuarantine: (...args: unknown[]) => store(...args),
+  quarantineLeadMessage: (...args: unknown[]) => quarantine(...args),
 }));
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -43,6 +45,7 @@ const upsert = {
 
 beforeEach(() => {
   store.mockReset();
+  quarantine.mockReset();
   process.env.EVOLUTION_MESSAGES_WEBHOOK_SECRET = SECRET;
 });
 
@@ -58,6 +61,35 @@ describe('webhook de mensagens da Evolution', () => {
     }));
     expect(group.status).toBe(200);
     expect(store).not.toHaveBeenCalled();
+  });
+
+  it('@lid sem número: registra sem número, texto nem mídia', async () => {
+    const response = await POST(request({
+      ...upsert,
+      data: { key: { id: 'L1', remoteJid: '123456789012345@lid', fromMe: false }, message: { conversation: 'privado' } },
+    }));
+    expect(response.status).toBe(200);
+    expect(store).not.toHaveBeenCalled();
+    expect(quarantine).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      channel: 'whatsapp',
+      provider: 'evolution',
+      connectionId: 'inst-1',
+      ourAddress: '5511888887777',
+      providerMessageId: 'L1',
+      occurredAt: null,
+      reason: 'lid_no_number',
+    });
+  });
+
+  it('falha na captura: responde 500 sem lançar e loga sem segredo nem conteúdo', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    store.mockRejectedValueOnce(new Error('falha com 5511999998888 oi'));
+    const response = await POST(request(upsert));
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'Falha ao processar' });
+    expect(log.mock.calls).toEqual([['[evolution-messages] captura falhou:', 'Error']]);
+    log.mockRestore();
   });
 
   it('aceita o reenvio da mesma mensagem sem mudar o id gravado', async () => {
