@@ -28,7 +28,11 @@ vi.mock('../actions/auto-dial', () => ({
 }));
 vi.mock('@/features/activities/actions/schedule-activity', () => ({ scheduleActivity: vi.fn() }));
 vi.mock('@/features/integrations/webphone/useApi4ComWebphone', () => ({ useApi4ComWebphone: vi.fn() }));
-vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => ({ useWebphoneLeadAnswer: vi.fn() }));
+vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => {
+  const useWebphoneLeadAnswer = vi.fn();
+  const useWebphoneCallOutcome = (id: string | null) => ({ leadAnswer: useWebphoneLeadAnswer(id) ?? 'unknown', hangupCause: null, durationSeconds: 0 });
+  return { useWebphoneLeadAnswer, useWebphoneCallOutcome };
+});
 vi.mock('@/features/integrations/webphone/webphone-client', () => ({
   getWebphoneState: vi.fn(() => ({ call: null })),
   prepareWebphoneMicForDial: vi.fn(),

@@ -40,6 +40,8 @@ export type CockpitAutoDialState = (
   | { phase: 'blocked'; reason: AutoDialBlockedReason }
   /** O SDR concluiu o lead pelo painel (agendou/desqualificou) com a ligação ainda no ar: o motor só segue quando ela terminar. */
   | { phase: 'concluded-call' }
+  /** Sequência: não atendeu; contagem até ligar de novo para o MESMO lead (`attempt` = tentativa do dia que vem). */
+  | { phase: 'retry-wait'; secondsLeft: number; attempt: number }
 ) &
   RedialMarks;
 
@@ -50,6 +52,10 @@ export type CockpitAutoDialEvent =
   | { type: 'concluded_externally' }
   /** "Ligar de novo" para o mesmo lead, a partir da tela de desfecho. */
   | { type: 'redial' }
+  /** Não atendeu e a sequência continua (ou a operadora ainda não confirmou a anterior). */
+  | { type: 'sequence_wait'; seconds: number; attempt: number }
+  /** "Pular" durante a espera: vai ao próximo lead sem gravar nada. */
+  | { type: 'skip' }
   /** O SDR disse que a ligação atendida NÃO foi conversa: segue o caminho da não atendida (1ª/2ª sem gravar, 3ª grava). */
   | { type: 'not_conversation'; attemptNo: number };
 
@@ -62,7 +68,7 @@ const CAN_BLOCK: ReadonlySet<string> = new Set(['countdown', 'dialing', 'advanci
 /** Ligação ainda no ar: Parar e a conclusão pelo painel NUNCA a derrubam (FR-13). */
 const CALL_ON_AIR: ReadonlySet<string> = new Set(['awaiting-session', 'in-call']);
 /** Ligação já terminou; o motor espera o desfecho. */
-const CALL_ENDED: ReadonlySet<string> = new Set(['resolving', 'awaiting-sdr', 'auto-completing']);
+const CALL_ENDED: ReadonlySet<string> = new Set(['resolving', 'awaiting-sdr', 'auto-completing', 'retry-wait']);
 
 /**
  * Religação: um desvio que SEMPRE volta para o desfecho do mesmo lead. Nunca passa por `auto-completing`, `advancing`,
@@ -116,6 +122,19 @@ export function reduceCockpitAutoDial(state: CockpitAutoDialState, event: Cockpi
     if (event.type === 'stop') return initialCockpitAutoDialState;
     return state; // eventos atrasados da ligação são ignorados
   }
+
+  if (event.type === 'sequence_wait') {
+    return state.phase === 'resolving' || state.phase === 'dialing' ? { phase: 'retry-wait', secondsLeft: event.seconds, attempt: event.attempt } : state;
+  }
+  if (state.phase === 'retry-wait') {
+    if (event.type === 'tick') {
+      return state.secondsLeft <= 1 ? { phase: 'dialing' } : { ...state, secondsLeft: state.secondsLeft - 1 };
+    }
+    if (event.type === 'skip') return reduceAutoDial(initialAutoDialState, { type: 'start' });
+    // Parar e Pausar caem no redutor da Execução; o resto é ignorado.
+    return reduceAutoDial(state as unknown as AutoDialState, event as AutoDialEvent);
+  }
+  if (event.type === 'skip') return state;
 
   if (event.type === 'not_conversation') {
     return state.phase === 'awaiting-sdr' ? reduceAutoDial({ phase: 'resolving' }, noAnswerEvent(event.attemptNo)) : state;
@@ -172,9 +191,15 @@ const BLOCKED_TEXT: Record<AutoDialBlockedReason, string> = {
   empty: 'Sem leads disponíveis agora: discagem parada',
 };
 
+/** Texto da espera entre duas ligações da sequência. */
+export function describeRetryWait(state: { secondsLeft: number; attempt: number }): string {
+  return `Não atendeu: ligando de novo em ${state.secondsLeft} s (tentativa ${state.attempt} de ${AUTO_DIAL_RULES.maxAttemptsPerDay})`;
+}
+
 /** Texto curto do estado para a tela; reaproveita `describeAutoDial` e cobre os textos novos. */
 export function describeCockpitAutoDial(state: CockpitAutoDialState): string | null {
   if (state.phase === 'blocked') return BLOCKED_TEXT[state.reason];
+  if (state.phase === 'retry-wait') return describeRetryWait(state);
   if (state.phase === 'concluded-call') return 'Lead concluído pelo painel: a discagem segue quando a ligação terminar';
   if (state.phase === 'awaiting-sdr' && state.reason === 'answered') return 'Em conversa: confirme o desfecho para seguir';
   return describeAutoDial(state);

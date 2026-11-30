@@ -18,6 +18,10 @@ export type AutoDialGateCode =
   | 'return_scheduled'
   /** "Ligar de novo": o servidor não achou ligação recente deste usuário (com conversa possível) para este lead. */
   | 'redial_unavailable'
+  /** Sequência: a ligação anterior não permite ligar em seguida (atendida, antiga, outra mais nova, número errado). */
+  | 'sequence_unavailable'
+  /** Sequência: a operadora ainda não avisou o fim da ligação anterior; perguntar de novo em instantes. */
+  | 'sequence_pending'
   | 'error';
 
 /** Recusas que levam o motor a Bloqueado (FR-11/FR-12). */

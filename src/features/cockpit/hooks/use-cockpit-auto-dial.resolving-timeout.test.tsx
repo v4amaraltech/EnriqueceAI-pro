@@ -7,7 +7,7 @@ import { useWebphoneLeadAnswer } from '@/features/integrations/webphone/useWebph
 import { prepareWebphoneMicForDial } from '@/features/integrations/webphone/webphone-client';
 import { dialingBlockReason } from '@/features/integrations/webphone/webphone-state';
 
-import { NOT_ANSWERED_NOTICE, VOICEMAIL_NOTICE, useCockpitAutoDial } from './use-cockpit-auto-dial';
+import { NOT_ANSWERED_NOTICE, useCockpitAutoDial } from './use-cockpit-auto-dial';
 
 vi.mock('../actions/auto-dial', () => ({
   getNextAutoDialCardAction: vi.fn(),
@@ -19,7 +19,11 @@ vi.mock('../actions/auto-dial', () => ({
   getAutoDialCarrierHangupAction: vi.fn(),
 }));
 vi.mock('@/features/integrations/webphone/useApi4ComWebphone', () => ({ useApi4ComWebphone: vi.fn() }));
-vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => ({ useWebphoneLeadAnswer: vi.fn() }));
+vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => {
+  const useWebphoneLeadAnswer = vi.fn();
+  const useWebphoneCallOutcome = (id: string | null) => ({ leadAnswer: useWebphoneLeadAnswer(id) ?? 'unknown', hangupCause: null, durationSeconds: 0 });
+  return { useWebphoneLeadAnswer, useWebphoneCallOutcome };
+});
 vi.mock('@/features/integrations/webphone/webphone-client', () => ({
   getWebphoneState: vi.fn(() => ({ call: null })),
   prepareWebphoneMicForDial: vi.fn(),
@@ -118,23 +122,21 @@ async function endUnknown(attemptNo = 1) {
 }
 
 describe('resolving sem resposta da operadora (timeout próprio de 45 s)', () => {
-  it('escuta DESLIGOU por caixa postal (1ª tentativa): volta para a fila, nunca awaiting-sdr', async () => {
+  it('escuta DESLIGOU por caixa postal (1ª tentativa): espera para ligar de novo, nunca awaiting-sdr', async () => {
     vi.mocked(getAutoDialCarrierHangupAction).mockResolvedValue(hungUp('voicemail'));
     const { result } = await endUnknown(1);
     await advance(3000);
     expect(getAutoDialCarrierHangupAction).toHaveBeenCalledWith({ callId: 'call-1' });
-    expect(['advancing', 'countdown', 'dialing']).toContain(result.current.state.phase);
-    expect(result.current.notice).toBe(VOICEMAIL_NOTICE);
+    expect(result.current.state).toMatchObject({ phase: 'retry-wait', attempt: 2 });
     await advance(60_000);
     expect(result.current.state).not.toEqual({ phase: 'awaiting-sdr', reason: 'timeout' });
   });
 
-  it('escuta DESLIGOU por não atendeu (2ª) e por número inexistente (1ª): volta para a fila com aviso', async () => {
+  it('escuta DESLIGOU por não atendeu (2ª) espera para ligar de novo; número inexistente (1ª) volta para a fila com aviso', async () => {
     vi.mocked(getAutoDialCarrierHangupAction).mockResolvedValue(hungUp('no_answer'));
     const a = await endUnknown(2);
     await advance(3000);
-    expect(a.result.current.state.phase).not.toBe('awaiting-sdr');
-    expect(a.result.current.notice).toBe(NOT_ANSWERED_NOTICE);
+    expect(a.result.current.state).toMatchObject({ phase: 'retry-wait', attempt: 3 });
     a.unmount();
 
     vi.mocked(getAutoDialCarrierHangupAction).mockResolvedValue(hungUp('number_not_exist'));
@@ -184,8 +186,7 @@ describe('resolving sem resposta da operadora (timeout próprio de 45 s)', () =>
     vi.mocked(getAutoDialCarrierHangupAction).mockResolvedValue(hungUp('voicemail'));
     const { result } = await endUnknown(1);
     await advance(5000);
-    expect(result.current.state.phase).not.toBe('awaiting-sdr');
-    expect(result.current.notice).toBe(VOICEMAIL_NOTICE);
+    expect(result.current.state).toMatchObject({ phase: 'retry-wait', attempt: 2 });
   });
 
   it('consulta em andamento quando o webhook diz "atendeu": não despacha não atendida', async () => {
@@ -262,8 +263,7 @@ describe('resolving sem resposta da operadora (timeout próprio de 45 s)', () =>
     leadAnswer = 'not_answered';
     hook.rerender();
     await advance(3000);
-    expect(hook.result.current.state.phase).not.toBe('awaiting-sdr');
-    expect(hook.result.current.notice).toBe(NOT_ANSWERED_NOTICE);
+    expect(hook.result.current.state).toMatchObject({ phase: 'retry-wait', attempt: 2 });
   });
 });
 

@@ -20,7 +20,11 @@ vi.mock('../actions/auto-dial', () => ({
   concludeAutoDialCallAction: vi.fn(),
 }));
 vi.mock('@/features/integrations/webphone/useApi4ComWebphone', () => ({ useApi4ComWebphone: vi.fn() }));
-vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => ({ useWebphoneLeadAnswer: vi.fn() }));
+vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => {
+  const useWebphoneLeadAnswer = vi.fn();
+  const useWebphoneCallOutcome = (id: string | null) => ({ leadAnswer: useWebphoneLeadAnswer(id) ?? 'unknown', hangupCause: null, durationSeconds: 0 });
+  return { useWebphoneLeadAnswer, useWebphoneCallOutcome };
+});
 vi.mock('@/features/integrations/webphone/webphone-client', () => ({
   getWebphoneState: vi.fn(() => ({ call: null })),
   prepareWebphoneMicForDial: vi.fn(),
@@ -113,9 +117,9 @@ describe('live_mismatch: a página e o servidor discordam do modo (item 2)', () 
     vi.mocked(dialAutoLeadAction).mockResolvedValueOnce(sim()).mockResolvedValueOnce(refused('live_mismatch'));
     const { result } = renderHook(() => useCockpitAutoDial({ enabled: true, live: false, script: 'no_answer' }));
     await startIt(result);
-    await advance(5000 + 8000); // 1ª tentativa simulada, segue
-    expect(vi.mocked(getNextAutoDialCardAction).mock.calls.at(-1)?.[0]).toMatchObject({ simulatedAttempts: { A: [expect.any(String)] } });
-    await advance(5000); // 2ª discagem: o servidor diz que o modo mudou
+    await advance(5000 + 8000); // 1ª tentativa simulada, não atende
+    expect(result.current.state).toMatchObject({ phase: 'retry-wait', attempt: 2 });
+    await advance(15000); // 2ª discagem: o servidor diz que o modo mudou
     expect(result.current.state).toEqual({ phase: 'paused', reason: 'dial_failed', message: LIVE_MISMATCH_MESSAGE });
     expect(LIVE_MISMATCH_MESSAGE).toBe('O modo da discagem mudou (simulado/real). Recarregue a página para continuar.');
     await advance(30_000);

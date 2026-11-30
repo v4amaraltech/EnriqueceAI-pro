@@ -29,7 +29,7 @@ const QUEUE_OPTIONS: Array<{ value: AutoDialQueue; label: string }> = [
 ];
 
 /** Fases em que o motor está com a ligação do lead atual (painel abre sozinho). */
-const CALL_PHASES: ReadonlySet<string> = new Set(['dialing', 'awaiting-session', 'in-call', 'resolving', 'auto-completing', 'awaiting-sdr']);
+const CALL_PHASES: ReadonlySet<string> = new Set(['dialing', 'awaiting-session', 'in-call', 'resolving', 'auto-completing', 'awaiting-sdr', 'retry-wait']);
 
 /** `notConversation` chega com o PR-B no hook; até lá o tipo é declarado aqui (opcional). */
 type EngineWithNotConversation = UseCockpitAutoDialResult & { notConversation?: () => void };
@@ -156,9 +156,11 @@ export function DialerTabView({ engine, queue, onQueueChange, leadCardEnabled = 
     ? 'Discagem desligada. Escolha a fila e clique em Iniciar discagem.'
     : sessionLostOpen && company
       ? `Discagem pausada. Os dados de ${company} continuam no painel ao lado.`
-      : inCallPhase && company
-        ? `Em ligação com ${company}. Os dados do lead estão no painel ao lado.`
-        : 'Aguardando o próximo lead';
+      : phase === 'retry-wait' && company
+        ? `${company} não atendeu. Os dados continuam no painel ao lado.`
+        : inCallPhase && company
+          ? `Em ligação com ${company}. Os dados do lead estão no painel ao lado.`
+          : 'Aguardando o próximo lead';
 
   return (
     // Duas colunas em lg+ com o painel aberto (cartão do motor | painel do lead): o painel NUNCA cobre o desfecho.

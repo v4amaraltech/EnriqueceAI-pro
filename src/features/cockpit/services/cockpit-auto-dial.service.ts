@@ -10,8 +10,10 @@ import type { AutoDialGateCode } from '../auto-dial.types';
 import type { CockpitViewer } from '../types';
 import {
   AUTO_DIAL_RULES,
+  DIAL_SEQUENCE,
   DIAL_SPACING,
   REDIAL_WINDOW_MS,
+  SEQUENCE_STOP_HANGUP_CAUSES,
   brtStartOfDay,
   evaluateDialSpacing,
   evaluateLeadEligibility,
@@ -27,6 +29,7 @@ import { pickCockpitLead, type CockpitTier } from '../utils/next-call-pick';
 import { RECOVERY_BLOCKED_REASON_NAMES, isNoResumeReason, type AutoDialQueue } from '../utils/recovery-queue';
 import { ACTION_DISPOSITIONS, NO_ACTION_DISPOSITIONS, noActionCooldownCutoff } from '../utils/no-action-cooldown';
 import { isRealConversation } from '../utils/real-conversation';
+import { extractAutoHangup } from '../utils/answered-verdict';
 import { fetchCockpitCandidates } from './cockpit-candidates.service';
 import { POSTGREST_MAX_ROWS, fetchRecoveryCandidates, loadFutureReturnLeadIds, loadRecoveryHoldoutLeadIds } from './cockpit-recovery-candidates.service';
 import { isCockpitAutoDialEnabled, isCockpitAutoDialLive } from './cockpit-auto-dial-flag';
@@ -498,6 +501,36 @@ export async function loadRedialAnchor(
   return { phone: previous.destination?.trim() || null, contactId: previous.contact_id ?? null, createdAt: Date.parse(previous.created_at) };
 }
 
+/**
+ * Continuação da sequência (não atendeu → liga de novo em seguida). Como no "Ligar de novo", a exceção nasce AQUI: a
+ * ligação anterior tem de ser a MAIS NOVA do lead (de qualquer origem), deste usuário, do motor, criada há menos de
+ * `DIAL_SEQUENCE.windowMs`, já encerrada e NÃO atendida (atendida, mesmo caixa postal, encerra a sequência).
+ */
+export async function loadSequenceAnchor(
+  client: SupabaseClient,
+  input: { orgId: string; userId: string; leadId: string; callId: string; now: Date },
+): Promise<RedialAnchor | 'none' | 'pending' | 'error'> {
+  const since = new Date(input.now.getTime() - DIAL_SEQUENCE.windowMs).toISOString();
+  const { data, error } = (await from(client, 'calls')
+    .select(`${CALL_DAY_COLUMNS}, user_id, destination, contact_id, hangup_cause`)
+    .eq('org_id', input.orgId)
+    .eq('lead_id', input.leadId)
+    .gte('created_at', since)) as Rows<CallDayRow & { user_id: string | null; destination: string | null; contact_id: string | null; hangup_cause: string | null }>;
+  if (error || !data) return 'error';
+  const previous = data.find((c) => c.id === input.callId);
+  if (!previous || previous.user_id !== input.userId) return 'none';
+  if ((previous.metadata as Record<string, unknown> | null)?.[AUTO_DIAL_METADATA_KEY] == null) return 'none';
+  const createdAt = Date.parse(previous.created_at);
+  if (data.some((c) => c.id !== previous.id && Date.parse(c.created_at) >= createdAt)) return 'none';
+  if (previous.answered_at != null || isRealConversation(previous)) return 'none';
+  if (previous.sdr_disposition && !['no_answer', 'voicemail'].includes(previous.sdr_disposition)) return 'none';
+  if (extractAutoHangup(previous.metadata)?.prediction === 'number_not_exist') return 'none';
+  if (!previous.hangup_cause) return 'pending';
+  if (SEQUENCE_STOP_HANGUP_CAUSES.has(previous.hangup_cause)) return 'none';
+  const phone = previous.destination?.trim();
+  return phone ? { phone, contactId: previous.contact_id ?? null, createdAt } : 'none';
+}
+
 /** Há retorno de ligação pendente já vencido, consumido ou não? `null` = falha de leitura. */
 async function hasPendingPastReturn(client: SupabaseClient, orgId: string, leadId: string, now: Date): Promise<boolean | null> {
   const { data, error } = (await from(client, 'scheduled_activities')
@@ -529,6 +562,10 @@ export type DialGateResult =
  * Com `redialOf` ("Ligar de novo", ver `loadRedialAnchor`) deixam de valer: intervalo de 1 h, 3 por dia, atendido hoje,
  * conversa depois da perda, conversa sem ação, retorno futuro e a trava da PRÓPRIA ligação que caiu. Continuam: flags,
  * janela, feriado, teto do motor, dono, status e motivo de perda, bloqueios e a trava de disparo duplo.
+ *
+ * Com `continueOf` (sequência, ver `loadSequenceAnchor`) deixam de valer SÓ: o intervalo de 1 h, a trava da própria
+ * ligação anterior e o que o retorno vencido já liberava na 1ª tentativa (a ligação anterior o "consumiu"). Continuam
+ * todas as demais, inclusive 3 por dia, retorno futuro, flags, janela, feriado, teto e bloqueios.
  */
 export async function checkDialGate(input: {
   orgId: string;
@@ -541,6 +578,8 @@ export async function checkDialGate(input: {
   ignoreContact?: boolean;
   /** Ligação anterior que caiu: religa para o mesmo número. O servidor confere (ver `loadRedialAnchor`). */
   redialOf?: string;
+  /** Ligação não atendida que esta continua (sequência). O servidor confere (ver `loadSequenceAnchor`). */
+  continueOf?: string;
   holidays?: ReadonlySet<string> | readonly string[];
   rules?: AutoDialRules;
   client?: SupabaseClient;
@@ -555,7 +594,7 @@ export async function checkDialGate(input: {
 
     const client = input.client ?? createServiceRoleClient();
     // Leituras independentes em paralelo (antes eram uma atrás da outra); as recusas continuam avaliadas na MESMA ordem abaixo.
-    const [holidays, motorCalls, recent, leadRes, holds, callStats, callbacks, target, anchor] = await Promise.all([
+    const [holidays, motorCalls, recent, leadRes, holds, callStats, callbacks, target, anchor, sequenceAnchor] = await Promise.all([
       input.holidays ?? loadMotorHolidays(client),
       countMotorCallsToday(client, orgId, userId, now),
       // Trava suave contra disparo duplo (duas abas, cliques rápidos): ligação recente ou do motor ainda sem término.
@@ -584,8 +623,9 @@ export async function checkDialGate(input: {
       loadLeadCallStats(client, orgId, leadId, now),
       loadDueCallbacks(client, orgId, [leadId], now),
       // Contato do retorno vencido; nunca recusa (falha = principal).
-      input.ignoreContact || input.redialOf ? null : loadCallbackTarget({ orgId, leadId, now, client }),
+      input.ignoreContact || input.redialOf || input.continueOf ? null : loadCallbackTarget({ orgId, leadId, now, client }),
       input.redialOf ? loadRedialAnchor(client, { orgId, userId, leadId, callId: input.redialOf, now }) : null,
+      input.continueOf ? loadSequenceAnchor(client, { orgId, userId, leadId, callId: input.continueOf, now }) : null,
     ]);
 
     const window = isWithinDialWindow(now, holidays, rules);
@@ -598,11 +638,18 @@ export async function checkDialGate(input: {
     if (anchor === 'none') return refuse('redial_unavailable');
     const redial = anchor;
 
+    if (input.redialOf && input.continueOf) return refuse('sequence_unavailable');
+    if (sequenceAnchor === 'error') return refuse('error');
+    if (sequenceAnchor === 'none') return refuse('sequence_unavailable');
+    if (sequenceAnchor === 'pending') return refuse('sequence_pending');
+    const sequence = sequenceAnchor;
+    const previous = redial ?? sequence;
+
     if (!recent) return refuse('error');
     // Religação: a ligação que caiu (e as anteriores dela a este lead) não travam só porque o webhook não chegou.
     // Qualquer ligação MAIS NOVA (clique duplo, outra aba, outro lead) continua travando.
     const spacing = evaluateDialSpacing(
-      redial ? recent.filter((c) => !(c.leadId === leadId && Date.parse(String(c.created_at)) <= redial.createdAt)) : recent,
+      previous ? recent.filter((c) => !(c.leadId === leadId && Date.parse(String(c.created_at)) <= previous.createdAt)) : recent,
       now,
     );
     if (!spacing.allowed) return refuse(spacing.code);
@@ -619,12 +666,20 @@ export async function checkDialGate(input: {
     }
     // `contactId` só quando o número discado é o do contato do retorno.
     const contactPhone = target?.phone ?? null;
-    const phone = redial ? redial.phone : (contactPhone ?? lead.telefone?.trim());
+    const phone = previous ? previous.phone : (contactPhone ?? lead.telefone?.trim());
     if (!phone) return refuse('no_phone');
 
     if (holds.error || !holds.data) return refuse('error');
     if (!callStats) return refuse('error');
     if (!callbacks) return refuse('error');
+
+    // Sequência: a 1ª tentativa consumiu o retorno vencido que a liberava; ele continua valendo para as seguintes.
+    let returnDue = callbacks.has(leadId);
+    if (sequence && !returnDue) {
+      const due = await hasPendingPastReturn(client, orgId, leadId, now);
+      if (due === null) return refuse('error');
+      returnDue = due;
+    }
 
     // Fila normal: lead qualificado (reunião marcada) não entra, salvo retorno vencido; conversa sem ação final fica 7 dias fora.
     if (!recovery && redial) {
@@ -635,7 +690,7 @@ export async function checkDialGate(input: {
         if (!due) return refuse('lead_unavailable');
       }
     } else if (!recovery) {
-      if (lead.status === QUALIFIED_LEAD_STATUS && !callbacks.has(leadId)) return refuse('lead_unavailable');
+      if (lead.status === QUALIFIED_LEAD_STATUS && !returnDue) return refuse('lead_unavailable');
       // Retorno marcado para depois (sem um vencido em aberto): não liga antes da hora. Código próprio: o lead NÃO sai
       // da sessão, porque volta quando o retorno vencer.
       if (!callbacks.has(leadId)) {
@@ -665,7 +720,7 @@ export async function checkDialGate(input: {
       const held = await loadRecoveryHoldoutLeadIds(
         client,
         orgId,
-        [{ leadId, lostAt: lead.lost_at as string, reasonName, returnDue: callbacks.has(leadId) }],
+        [{ leadId, lostAt: lead.lost_at as string, reasonName, returnDue }],
         now,
         { ignoreFutureReturn: Boolean(redial) },
       );
@@ -674,7 +729,7 @@ export async function checkDialGate(input: {
     }
     // Recuperação: conversa real depois da perda (A-D4, salvo retorno vencido).
     if (recovery && !redial) {
-      if (!callbacks.has(leadId)) {
+      if (!returnDue) {
         const since = (await from(client, 'calls')
           .select(CALL_DAY_COLUMNS)
           .eq('org_id', orgId)
@@ -688,7 +743,12 @@ export async function checkDialGate(input: {
     const holdTypes = holds.data.map((h) => h.tipo);
     const decision = evaluateLeadEligibility(
       // Religação: das regras do lead só sobra o bloqueio de contato.
-      redial ? { callsToday: 0, lastCallAt: null, conversationToday: false, holdTypes } : { ...callStats, holdTypes, callbackDue: callbacks.has(leadId) },
+      redial
+        ? { callsToday: 0, lastCallAt: null, conversationToday: false, holdTypes }
+        : sequence
+          ? // Só o intervalo cai. "Conversa hoje" segue valendo; o retorno vencido (mesmo já consumido) a libera, como na 1ª.
+            { ...callStats, lastCallAt: null, holdTypes, callbackDue: returnDue }
+          : { ...callStats, holdTypes, callbackDue: callbacks.has(leadId) },
       now,
       rules,
     );
@@ -708,7 +768,7 @@ export async function checkDialGate(input: {
       attemptNo: callStats.callsToday + 1,
       leadId,
       ...(contactPhone && target ? { contactId: target.contactId } : {}),
-      ...(redial?.contactId ? { contactId: redial.contactId } : {}),
+      ...(previous?.contactId ? { contactId: previous.contactId } : {}),
     };
   } catch (err) {
     console.error('[cockpit-auto-dial] gate:', err instanceof Error ? err.message : 'erro');

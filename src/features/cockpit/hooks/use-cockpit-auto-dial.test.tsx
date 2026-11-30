@@ -21,7 +21,11 @@ vi.mock('../actions/auto-dial', () => ({
   getAutoDialCarrierHangupAction: vi.fn(async () => ({ success: true, data: { status: 'none' } })),
 }));
 vi.mock('@/features/integrations/webphone/useApi4ComWebphone', () => ({ useApi4ComWebphone: vi.fn() }));
-vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => ({ useWebphoneLeadAnswer: vi.fn() }));
+vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => {
+  const useWebphoneLeadAnswer = vi.fn();
+  const useWebphoneCallOutcome = (id: string | null) => ({ leadAnswer: useWebphoneLeadAnswer(id) ?? 'unknown', hangupCause: null, durationSeconds: 0 });
+  return { useWebphoneLeadAnswer, useWebphoneCallOutcome };
+});
 vi.mock('@/features/integrations/webphone/webphone-client', () => ({
   getWebphoneState: vi.fn(() => ({ call: null })),
   prepareWebphoneMicForDial: vi.fn(),
@@ -127,8 +131,10 @@ describe('motor simulado (FR-18)', () => {
     expect(result.current.state.phase).toBe('in-call');
     expect(result.current.callId).toBe('sim-A-1');
     await advance(8000);
-    // 1ª tentativa sem atender: segue para o próximo lead sem gravar nada
-    expect(result.current.state).toMatchObject({ phase: 'countdown' });
+    // 1ª tentativa sem atender: espera para ligar de novo no mesmo lead, sem gravar nada
+    expect(result.current.state).toMatchObject({ phase: 'retry-wait', attempt: 2 });
+    act(() => result.current.skip?.()); // "Pular": próximo lead
+    await advance(0);
     expect(getNextAutoDialCardAction).toHaveBeenCalledTimes(2);
     expect(vi.mocked(getNextAutoDialCardAction).mock.calls[1]?.[0]).toMatchObject({ simulatedAttempts: { A: [expect.any(String)] } });
     expect(resolveAutoDialNoAnswerAction).not.toHaveBeenCalled();
@@ -367,7 +373,7 @@ describe('motor real (as 3 flags), com a discagem MOCKADA', () => {
     expect(hangupCall).not.toHaveBeenCalled();
   });
 
-  it('1ª tentativa sem atender: segue para o próximo lead SEM chamar o servidor para gravar', async () => {
+  it('1ª tentativa sem atender: espera para ligar de novo SEM chamar o servidor para gravar', async () => {
     vi.mocked(dialAutoLeadAction).mockResolvedValue({ success: true, data: { status: 'dialed', callId: 'call-1', providerCallId: 'prov-1', attemptNo: 1 } });
     phone.call = liveCall('active');
     const { result, rerender } = renderHook(() => useCockpitAutoDial({ enabled: true, live: true }));
@@ -379,7 +385,7 @@ describe('motor real (as 3 flags), com a discagem MOCKADA', () => {
     rerender();
     await advance(0);
     expect(resolveAutoDialNoAnswerAction).not.toHaveBeenCalled();
-    expect(result.current.state).toMatchObject({ phase: 'countdown' });
+    expect(result.current.state).toMatchObject({ phase: 'retry-wait', attempt: 2 });
   });
 
   it('atendeu: pausa e o clique de confirmar grava o desfecho pelo servidor', async () => {
@@ -520,7 +526,9 @@ describe('motor real (as 3 flags), com a discagem MOCKADA', () => {
     await startIt(result);
     await advance(0);
     expect(result.current.leadCardExtras).toEqual(extras);
-    await advance(5000 + 8000 + 6000); // liga, não atende, segue; próxima escolha vem vazia
+    await advance(5000 + 8000); // liga e não atende
+    act(() => result.current.skip?.());
+    await advance(6000); // próxima escolha vem vazia
     expect(result.current.leadCardExtras).toBeNull();
   });
 

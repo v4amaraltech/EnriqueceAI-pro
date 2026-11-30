@@ -15,7 +15,7 @@ import {
   sessionOfThisDial,
 } from '@/features/activities/utils/power-dialer-webphone-sync';
 import { useApi4ComWebphone } from '@/features/integrations/webphone/useApi4ComWebphone';
-import { useWebphoneLeadAnswer } from '@/features/integrations/webphone/useWebphoneLeadAnswer';
+import { useWebphoneCallOutcome } from '@/features/integrations/webphone/useWebphoneLeadAnswer';
 import { requestWebphoneAutoConclude, setWebphoneCallContext } from '@/features/integrations/webphone/webphone-call-context';
 import { cancelWebphoneDial, publishWebphoneDial, reserveWebphoneDial } from '@/features/integrations/webphone/webphone-dial-correlation';
 import { getWebphoneState, prepareWebphoneMicForDial } from '@/features/integrations/webphone/webphone-client';
@@ -39,6 +39,7 @@ import {
   reduceCockpitAutoDial,
   type CockpitAutoDialState,
 } from '../utils/cockpit-auto-dial-machine';
+import { DIAL_SEQUENCE, SEQUENCE_STOP_HANGUP_CAUSES, isLastAttemptOfDay } from '../utils/auto-dial-rules';
 import { validateCallbackAt } from '../utils/callback-slots';
 import type { ExternalConclusionKind } from '../utils/external-conclusion';
 import type { ScheduleCallbackFn } from '../components/MotorCallbackDialog';
@@ -63,6 +64,7 @@ import { simulateDial, type SimulatedScript } from '../utils/simulated-dialer';
  * os efeitos (timers, discar, acompanhar a sessão SIP) e se mostra o estado.
  *
  *  - FR-1/D8: nasce Desligado; nunca lê nem grava `localStorage`.
+ *  - Sequência: não atendeu na 1ª/2ª → espera 15 s e liga de novo para o MESMO lead (o servidor confere e libera).
  *  - FR-13: Parar volta a Desligado e NÃO derruba a ligação em curso (nenhum `hangup` aqui).
  *  - FR-17: a lista de excluídos acumula na sessão (ref).
  *  - FR-18: sem `live` usa o discador simulado: nada vai à API4COM e nenhuma linha nasce em `calls`.
@@ -191,6 +193,8 @@ export interface UseCockpitAutoDialResult {
    * volta ao desfecho do MESMO lead. O desfecho passa para a ligação nova só se ela tiver conversa.
    */
   redial?: () => void;
+  /** "Pular", na espera entre duas ligações da sequência: próximo lead, sem gravar "Não atendeu". */
+  skip?: () => void;
   /** Por que a última religação não levou a uma conversa (recusa, falha, não atendeu). */
   redialMessage?: string | null;
   /** Aviso curto da última ligação que voltou para a fila sozinha (já somado ao `statusText` durante a contagem). */
@@ -279,6 +283,8 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   const pauseWhenFree = useRef<string | null>(null);
   // Religação em curso: a ligação (e a tentativa) onde o desfecho fica se a nova não tiver conversa.
   const redialRef = useRef<{ keepCallId: string; keepAttemptNo: number } | null>(null);
+  // Sequência em curso: a próxima discagem continua `previousCallId` para o mesmo lead. Qualquer lead novo a descarta.
+  const sequenceRef = useRef<{ leadId: string; previousCallId: string; attempt: number; pendingTries: number } | null>(null);
   // Última ligação nascida de religação deste lead: é a âncora da próxima.
   const redialAnchor = useRef<string | null>(null);
   const pauseAfterOutcome = useRef(false);
@@ -336,12 +342,13 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   useEffect(() => {
     if (!freshCountdown) return;
     current.current = null;
+    sequenceRef.current = null;
     loading.current = loadNext();
   }, [freshCountdown]);
 
   // Contagem regressiva: um tique por segundo.
   useEffect(() => {
-    if (state.phase !== 'countdown') return;
+    if (state.phase !== 'countdown' && state.phase !== 'retry-wait') return;
     const t = setTimeout(() => dispatch({ type: 'tick' }), 1000);
     return () => clearTimeout(t);
   }, [state]);
@@ -387,12 +394,29 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     dispatch({ type: 'next_lead' });
   });
 
+  /**
+   * A ligação NÃO foi atendida. 1ª/2ª do dia: espera e liga de novo para o mesmo lead. 3ª: caminho de sempre (grava).
+   * A religação ("Ligar de novo") não entra em sequência, nem a ligação com causa de parada (ocupado, número errado...).
+   */
+  const finishNoAnswer = useEffectEvent((endedCallId: string | null, cause: string | null = null) => {
+    const lead = current.current;
+    const no = attemptNoRef.current;
+    const stopped = cause !== null && SEQUENCE_STOP_HANGUP_CAUSES.has(cause);
+    if (!lead || !endedCallId || redialRef.current || stopped || isLastAttemptOfDay(no)) {
+      dispatch(noAnswerEvent(no));
+      return;
+    }
+    sequenceRef.current = { leadId: lead.leadId, previousCallId: endedCallId, attempt: no + 1, pendingTries: 0 };
+    dispatch({ type: 'sequence_wait', seconds: DIAL_SEQUENCE.gapSeconds, attempt: no + 1 });
+  });
+
   /** Fim simulado: espera a duração fictícia, encerra e entrega o resultado ao redutor. */
-  const runSimulatedCall = useEffectEvent((leadId: string, no: number, answered: boolean, endsAfterMs: number) => {
+  const runSimulatedCall = useEffectEvent((simCallId: string, no: number, answered: boolean, endsAfterMs: number) => {
     window.setTimeout(() => {
+      attemptNoRef.current = no;
       dispatch({ type: 'call_ended' });
-      dispatch(answered ? { type: 'lead_answer', answer: 'answered' } : noAnswerEvent(no));
-      void leadId;
+      if (answered) dispatch({ type: 'lead_answer', answer: 'answered' });
+      else finishNoAnswer(simCallId);
     }, endsAfterMs);
   });
 
@@ -420,6 +444,9 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     const lead = (await loading.current) ?? current.current;
     if (!lead) return; // `loadNext` já levou o motor a espera, bloqueio ou pausa
     const no = (simulatedAttempts.current[lead.leadId]?.length ?? 0) + 1;
+    const sequence = sequenceRef.current?.leadId === lead.leadId ? sequenceRef.current : null;
+    // A sessão da ligação anterior já acabou: nada dela vale para a que vai nascer.
+    if (sequence) setCallPhase('idle');
 
     if (live) {
       const blocked = dialingBlockReason(getWebphoneState());
@@ -438,14 +465,33 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     redialRef.current = null;
     setRedialedLeadId(null);
 
+    // Sequência real: o número é o da ligação anterior (o servidor lê); o simulado não tem linha para conferir.
+    const target =
+      sequence && live
+        ? { continueOf: sequence.previousCallId, ...(lead.phone ? { expectPhone: normalizePhone(lead.phone) } : {}) }
+        : {
+            expectContactId: lead.card.callbackContact?.contactId ?? null,
+            ...(lead.card.callbackContact?.contactId && lead.phone ? { expectContactPhone: normalizePhone(lead.phone) } : {}),
+            ...(ignoreContact.current.has(lead.leadId) ? { ignoreContact: true } : {}),
+          };
     const result = await dialAutoLeadAction({
       leadId: lead.leadId,
       expectLive: live,
-      expectContactId: lead.card.callbackContact?.contactId ?? null,
-      ...(lead.card.callbackContact?.contactId && lead.phone ? { expectContactPhone: normalizePhone(lead.phone) } : {}),
-      ...(ignoreContact.current.has(lead.leadId) ? { ignoreContact: true } : {}),
+      ...target,
       ...(queue === 'recovery' ? { queue } : {}),
     }).catch(() => null);
+    // Continuação que não nasceu, com o lead já concluído pelo painel durante a discagem: o desfecho vai para a anterior.
+    const born = result?.success && (result.data.status === 'dialed' || result.data.status === 'simulated');
+    if (!born && sequence && concluded.current.has(lead.leadId) && pendingConclusion.current) {
+      const { kind } = pendingConclusion.current;
+      pendingConclusion.current = null;
+      sequenceRef.current = null;
+      if (reserved) cancelWebphoneDial(reserved.token);
+      concludedCalls.current.add(sequence.previousCallId);
+      void recordConclusion(live, { callId: sequence.previousCallId, kind });
+      dispatch({ type: 'next_lead' });
+      return;
+    }
     if (!result || !result.success) {
       if (reserved) cancelWebphoneDial(reserved.token);
       // Não se sabe se a operadora criou a chamada: não repetir sozinho.
@@ -456,6 +502,17 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
 
     if (r.status === 'refused') {
       if (reserved) cancelWebphoneDial(reserved.token);
+      if (sequence && r.code === 'sequence_pending' && sequence.pendingTries < DIAL_SEQUENCE.maxPendingRetries) {
+        sequence.pendingTries += 1;
+        dispatch({ type: 'sequence_wait', seconds: DIAL_SEQUENCE.pendingRetrySeconds, attempt: sequence.attempt });
+        return;
+      }
+      sequenceRef.current = null;
+      // A sequência acabou (atendida, prazo, ligação mais nova): o lead volta à fila pelas regras normais.
+      if (r.code === 'sequence_unavailable' || r.code === 'sequence_pending') {
+        dispatch({ type: 'next_lead' });
+        return;
+      }
       onRefused(lead.leadId, r.code);
       return;
     }
@@ -521,7 +578,11 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       setCallId(sim.callId);
       dispatch({ type: 'dial_started' });
       applyDeferredConclusion(sim.callId);
-      runSimulatedCall(lead.leadId, r.attemptNo, sim.answered, sim.endsAfterMs);
+      // O simulado não grava ligação: o servidor sempre diria "1ª"; a conta das tentativas é a desta sessão.
+      const simNo = Math.max(r.attemptNo, no);
+      setAttemptNo(simNo);
+      attemptNoRef.current = simNo;
+      runSimulatedCall(sim.callId, simNo, sim.answered, sim.endsAfterMs);
       return;
     }
 
@@ -608,7 +669,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       setCallId(sim.callId);
       dispatch({ type: 'dial_started' });
       born(sim.callId);
-      runSimulatedCall(lead.leadId, no, sim.answered, sim.endsAfterMs);
+      runSimulatedCall(sim.callId, no, sim.answered, sim.endsAfterMs);
       return;
     }
 
@@ -745,7 +806,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   }, [live, state.phase, callPhase]);
 
   // O LEAD atendeu? (webhook da API4COM; "unknown" até ele chegar.) Atender o ramal não é atender o lead.
-  const leadAnswer = useWebphoneLeadAnswer(live && callPhase === 'ended' ? callId : null);
+  const { leadAnswer, hangupCause } = useWebphoneCallOutcome(live && callPhase === 'ended' ? callId : null);
   useEffect(() => {
     if (!live || state.phase !== 'resolving') return;
     if (leadAnswer === 'answered') {
@@ -798,7 +859,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       if (callId) setNoticeState({ callId, text: NOT_ANSWERED_NOTICE });
       // Webhook com o desfecho: o lead NÃO atendeu. O cartão do webphone conclui sozinho (só ligação real, com callId).
       if (callId && AUTO_CONCLUDE_NO_CONVERSATION) requestWebphoneAutoConclude(callId);
-      dispatch(noAnswerEvent(attemptNoRef.current)); // FR-6/FR-7
+      finishNoAnswer(callId, hangupCause); // FR-6/FR-7
       return;
     }
     // Sem resposta do webhook (`unknown`). Antes de entregar ao SDR, a escuta ao vivo pode já ter dito "caixa postal / não
@@ -821,7 +882,9 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
           carrierHangupCalls.current.add(id);
           setNoticeState({ callId: id, text: r.data.prediction === 'voicemail' ? VOICEMAIL_NOTICE : NOT_ANSWERED_NOTICE });
           if (AUTO_CONCLUDE_NO_CONVERSATION) requestWebphoneAutoConclude(id);
-          dispatch(noAnswerEvent(attemptNoRef.current));
+          // Número inexistente não se insiste; nos outros casos o servidor só libera se a operadora não marcar atendida.
+          if (r.data.prediction === 'number_not_exist') dispatch(noAnswerEvent(attemptNoRef.current));
+          else finishNoAnswer(id);
           return;
         }
         poll = setTimeout(() => void check(), ANSWERED_VERDICT_RETRY_MS);
@@ -834,7 +897,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       if (poll) clearTimeout(poll);
       clearTimeout(t);
     };
-  }, [live, state.phase, leadAnswer, callId]);
+  }, [live, state.phase, leadAnswer, hangupCause, callId]);
 
   // Não atendeu na 1ª/2ª: volta para a contagem do próximo lead (o servidor devolve este lead só após 1 h).
   useEffect(() => {
@@ -948,7 +1011,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     if (concluded.current.has(leadId)) return; // já concluído: idempotente
     const phase = phaseRef.current;
     const onAir = phase === 'awaiting-session' || phase === 'in-call';
-    const ended = phase === 'resolving' || phase === 'awaiting-sdr' || phase === 'auto-completing';
+    const ended = phase === 'resolving' || phase === 'awaiting-sdr' || phase === 'auto-completing' || phase === 'retry-wait';
     // `dialing`: o POST da discagem ainda está no ar (sem `callId`). A conclusão fica guardada e `onDial` a aplica quando a ligação nasce.
     const dialing = phase === 'dialing';
     // Pausa por sessão perdida: o SDR ainda conduz o lead pelo painel. O motor está parado, então só o tira da sessão.
@@ -1015,6 +1078,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
         return;
       }
     }
+    sequenceRef.current = null;
     redialRef.current = { keepCallId: callId, keepAttemptNo: attemptNo ?? attemptNoRef.current };
     confirmedRef.current = false;
     setCallPhase('idle');
@@ -1052,6 +1116,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     pauseAfterOutcome.current = false;
     redialRef.current = null;
     redialAnchor.current = null;
+    sequenceRef.current = null;
     setRedialedLeadId(null);
     refusalsRef.current = 0;
     ramalBusyFirstAtRef.current = null;
@@ -1062,6 +1127,13 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   // Parar NÃO derruba a ligação em curso (FR-13): o botão Desligar é separado.
   function stop() {
     dispatch({ type: 'stop' });
+  }
+
+  /** "Pular" na espera da sequência: próximo lead. Este volta pelas regras normais (intervalo de 1 h). */
+  function skip() {
+    if (state.phase !== 'retry-wait') return;
+    sequenceRef.current = null;
+    dispatch({ type: 'skip' });
   }
 
   async function confirmOutcome(input: { disposition: CallDisposition; notes?: string }): Promise<boolean> {
@@ -1112,7 +1184,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     // Já concluído (painel ou clique anterior): ignora, como o confirmOutcome.
     if (concluded.current.has(lead.leadId) || (thisCallId && concludedCalls.current.has(thisCallId))) return { ok: true };
     // Fora de uma ligação do motor (contagem, espera...): não há o que concluir.
-    if (!inAwaitingSdr && !dialing && !['awaiting-session', 'in-call', 'resolving', 'auto-completing'].includes(state.phase)) {
+    if (!inAwaitingSdr && !dialing && !['awaiting-session', 'in-call', 'resolving', 'auto-completing', 'retry-wait'].includes(state.phase)) {
       return { ok: false, error: 'Nenhum lead em ligação.' };
     }
     if (live && !dialing && !thisCallId) return { ok: false, error: 'Não encontrei a ligação deste lead. Tente de novo em instantes.' };
@@ -1195,6 +1267,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       pauseWhenFree.current = null;
       pauseAfterOutcome.current = false;
       redialRef.current = null;
+      sequenceRef.current = null;
       clearSessionLost();
       dispatch({ type: 'resume' });
     },
@@ -1203,6 +1276,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     scheduleCallback,
     notConversation: conversedBeforeRedial ? undefined : notConversation,
     redial,
+    skip,
     redialMessage,
     notice,
     startError,

@@ -105,4 +105,16 @@ describe('CockpitAutoDialBar', () => {
     render(<CockpitAutoDialBar engine={engine({ phase: 'off' })} sessionCalls={7} />);
     expect(screen.getByTestId('auto-dial-counter').textContent).toContain('7');
   });
+
+  it('espera da sequência: mostra a contagem e a tentativa, com Pular, Pausar e Parar', () => {
+    const e = engine({ phase: 'retry-wait', secondsLeft: 12, attempt: 2 }, { skip: vi.fn() });
+    render(<CockpitAutoDialBar engine={e} sessionCalls={1} />);
+    expect(status()).toBe('Não atendeu: ligando de novo em 12 s (tentativa 2 de 3)');
+    fireEvent.click(screen.getByTestId('auto-dial-skip'));
+    fireEvent.click(screen.getByTestId('auto-dial-pause'));
+    fireEvent.click(screen.getByTestId('auto-dial-stop'));
+    expect(e.skip).toHaveBeenCalledTimes(1);
+    expect(e.pause).toHaveBeenCalledTimes(1);
+    expect(e.stop).toHaveBeenCalledTimes(1);
+  });
 });
