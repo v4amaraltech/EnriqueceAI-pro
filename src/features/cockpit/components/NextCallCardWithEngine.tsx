@@ -30,7 +30,7 @@ interface Props {
 }
 
 /** Fases em que o motor está com a ligação do lead atual (painel abre sozinho). */
-const CALL_PHASES: ReadonlySet<string> = new Set(['dialing', 'awaiting-session', 'in-call', 'resolving', 'auto-completing', 'awaiting-sdr']);
+const CALL_PHASES: ReadonlySet<string> = new Set(['dialing', 'awaiting-session', 'in-call', 'resolving', 'auto-completing', 'awaiting-sdr', 'retry-wait']);
 /** Motor parado de verdade: o cartão completo e o "Ligar agora" voltam como hoje. */
 const IDLE_PHASES: ReadonlySet<string> = new Set(['off', 'paused', 'blocked']);
 

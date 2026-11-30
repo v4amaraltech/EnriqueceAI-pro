@@ -19,7 +19,11 @@ vi.mock('../actions/auto-dial', () => ({
   getAutoDialCarrierHangupAction: vi.fn(async () => ({ success: true, data: { status: 'none' } })),
 }));
 vi.mock('@/features/integrations/webphone/useApi4ComWebphone', () => ({ useApi4ComWebphone: vi.fn() }));
-vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => ({ useWebphoneLeadAnswer: vi.fn() }));
+vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => {
+  const useWebphoneLeadAnswer = vi.fn();
+  const useWebphoneCallOutcome = (id: string | null) => ({ leadAnswer: useWebphoneLeadAnswer(id) ?? 'unknown', hangupCause: null, durationSeconds: 0 });
+  return { useWebphoneLeadAnswer, useWebphoneCallOutcome };
+});
 vi.mock('@/features/integrations/webphone/webphone-client', () => ({
   getWebphoneState: vi.fn(() => ({ call: null })),
   prepareWebphoneMicForDial: vi.fn(),
@@ -208,8 +212,9 @@ describe('atendida: conversou ou volta para a fila (PR-B)', () => {
     rerender();
     await advance(0);
     expect(classifyAutoDialAnsweredAction).not.toHaveBeenCalled();
-    expect(result.current.state).toMatchObject({ phase: 'countdown' });
-    expect(result.current.notice).toBe(NOT_ANSWERED_NOTICE);
+    // 1ª tentativa: não volta para a fila ainda, espera para ligar de novo.
+    expect(result.current.state).toMatchObject({ phase: 'retry-wait', attempt: 2 });
+    expect(result.current.notice).toBeNull();
   });
 });
 

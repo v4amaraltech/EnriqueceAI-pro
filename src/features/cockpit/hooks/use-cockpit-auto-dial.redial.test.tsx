@@ -33,7 +33,11 @@ vi.mock('../actions/auto-dial', () => ({
   getAutoDialCarrierHangupAction: vi.fn(async () => ({ success: true, data: { status: 'none' } })),
 }));
 vi.mock('@/features/integrations/webphone/useApi4ComWebphone', () => ({ useApi4ComWebphone: vi.fn() }));
-vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => ({ useWebphoneLeadAnswer: vi.fn() }));
+vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => {
+  const useWebphoneLeadAnswer = vi.fn();
+  const useWebphoneCallOutcome = (id: string | null) => ({ leadAnswer: useWebphoneLeadAnswer(id) ?? 'unknown', hangupCause: null, durationSeconds: 0 });
+  return { useWebphoneLeadAnswer, useWebphoneCallOutcome };
+});
 vi.mock('@/features/integrations/webphone/webphone-client', () => ({ getWebphoneState: vi.fn(), prepareWebphoneMicForDial: vi.fn(() => null), hangupCall: vi.fn() }));
 vi.mock('@/features/integrations/webphone/webphone-state', () => ({ dialingBlockReason: vi.fn() }));
 vi.mock('@/features/integrations/webphone/webphone-dial-correlation', () => {

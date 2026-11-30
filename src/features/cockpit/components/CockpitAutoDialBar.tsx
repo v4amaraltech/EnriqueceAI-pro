@@ -1,6 +1,6 @@
 'use client';
 
-import { Pause, Play, PhoneOff, Square, Zap } from 'lucide-react';
+import { Pause, Play, PhoneOff, SkipForward, Square, Zap } from 'lucide-react';
 
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shar
 
 import type { UseCockpitAutoDialResult } from '../hooks/use-cockpit-auto-dial';
 import { AUTO_DIAL_RULES } from '../utils/auto-dial-rules';
-import { isCallInProgress } from '../utils/cockpit-auto-dial-machine';
+import { describeRetryWait, isCallInProgress } from '../utils/cockpit-auto-dial-machine';
 
 interface CockpitAutoDialBarProps {
   engine: UseCockpitAutoDialResult;
@@ -36,6 +36,8 @@ export function autoDialStatusLine(engine: Pick<UseCockpitAutoDialResult, 'state
       return 'Em ligação';
     case 'awaiting-sdr':
       return 'Aguardando o desfecho';
+    case 'retry-wait':
+      return describeRetryWait(s);
     case 'waiting':
       return `Próxima tentativa às ${brtTime(s.until)}`;
     case 'paused':
@@ -112,6 +114,12 @@ export function CockpitAutoDialBar({ engine, sessionCalls, onHangup }: CockpitAu
           <Button size="sm" variant="outline" onClick={engine.resume} data-testid="auto-dial-resume">
             <Play className="mr-1.5 h-3.5 w-3.5" />
             Retomar
+          </Button>
+        )}
+        {state.phase === 'retry-wait' && engine.skip && (
+          <Button size="sm" variant="outline" onClick={engine.skip} data-testid="auto-dial-skip">
+            <SkipForward className="mr-1.5 h-3.5 w-3.5" />
+            Pular
           </Button>
         )}
         {!off && (

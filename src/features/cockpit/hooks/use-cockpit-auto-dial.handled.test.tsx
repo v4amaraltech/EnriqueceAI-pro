@@ -30,7 +30,11 @@ vi.mock('../actions/auto-dial', () => ({
 }));
 vi.mock('@/features/activities/actions/schedule-activity', () => ({ scheduleActivity: vi.fn() }));
 vi.mock('@/features/integrations/webphone/useApi4ComWebphone', () => ({ useApi4ComWebphone: vi.fn() }));
-vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => ({ useWebphoneLeadAnswer: vi.fn() }));
+vi.mock('@/features/integrations/webphone/useWebphoneLeadAnswer', () => {
+  const useWebphoneLeadAnswer = vi.fn();
+  const useWebphoneCallOutcome = (id: string | null) => ({ leadAnswer: useWebphoneLeadAnswer(id) ?? 'unknown', hangupCause: null, durationSeconds: 0 });
+  return { useWebphoneLeadAnswer, useWebphoneCallOutcome };
+});
 vi.mock('@/features/integrations/webphone/webphone-client', () => ({
   getWebphoneState: vi.fn(() => ({ call: null })),
   prepareWebphoneMicForDial: vi.fn(),
@@ -158,6 +162,8 @@ describe('lead tratado pelo painel com a ligação em andamento — ligação re
     rerender();
     await advance(1000);
     expect(concludeAutoDialCallAction).not.toHaveBeenCalled();
+    act(() => result.current.skip?.());
+    await advance(0);
     expect(vi.mocked(getNextAutoDialCardAction).mock.calls[1]?.[0]).toMatchObject({ excludeLeadIds: [] });
   });
 
@@ -267,6 +273,7 @@ describe('ação confirmada depois de um await (closure velha): o desfecho vai p
     leadAnswer = 'not_answered';
     rerender();
     await advance(0);
+    act(() => result.current.skip?.()); // "Pular" na espera da sequência
     await advance(5000); // próxima contagem: B entra em dialing
     expect(result.current.state.phase).toBe('dialing');
 

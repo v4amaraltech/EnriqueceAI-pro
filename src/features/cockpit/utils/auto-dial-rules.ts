@@ -228,3 +228,29 @@ export function evaluateDialSpacing(calls: readonly RecentUserCall[], now: Date,
  * abre um passe livre: passado o prazo, valem as regras normais.
  */
 export const REDIAL_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * Sequência de ligações seguidas (decisão do usuário, 30/11): não atendeu → espera `gapSeconds` e liga de novo para o
+ * MESMO número, até o limite de ligações do dia do lead. `windowMs` = até quanto tempo depois de a ligação anterior ser
+ * CRIADA o servidor aceita a continuação (toque + aviso da operadora + espera). Passado isso, volta o intervalo de 1 h.
+ */
+export const DIAL_SEQUENCE = {
+  gapSeconds: 15,
+  windowMs: 5 * 60_000,
+  /** A operadora ainda não avisou o fim da anterior: espera curta e pergunta de novo, até `maxPendingRetries`. */
+  pendingRetrySeconds: 5,
+  maxPendingRetries: 12,
+} as const;
+
+/**
+ * Linha ocupada/recusou, número errado ou falha técnica da operadora: não insiste em seguida (vale o intervalo normal).
+ * Vale no servidor (`loadSequenceAnchor`) e na tela (nem começa a contagem dos 15 s).
+ */
+export const SEQUENCE_STOP_HANGUP_CAUSES: ReadonlySet<string> = new Set([
+  'USER_BUSY',
+  'CALL_REJECTED',
+  'UNALLOCATED_NUMBER',
+  'INVALID_NUMBER_FORMAT',
+  'NORMAL_TEMPORARY_FAILURE',
+  'RECOVERY_ON_TIMER_EXPIRE',
+]);
