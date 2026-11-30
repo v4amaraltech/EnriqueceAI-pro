@@ -74,7 +74,9 @@ export async function createInstance(
           url: webhookUrl,
           headers: { 'X-EVOLUTION-SECRET': webhookSecret },
           byEvents: false,
-          base64: true,
+          // false: com true a mídia vem embutida no evento (dezenas de MB) e a Edge estoura a memória.
+          // Não afeta o QR code. Só vale para instância criada a partir daqui.
+          base64: false,
           events: [
             'CONNECTION_UPDATE',
             'QRCODE_UPDATED',
