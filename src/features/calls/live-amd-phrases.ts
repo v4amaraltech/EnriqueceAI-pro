@@ -22,6 +22,10 @@ export interface LiveAmdInput {
    * Isso fica inconclusivo: não vira não atendido.
    */
   hadEnergy?: boolean;
+  /** A fala já fechou (end_of_turn)? Em parcial, frase ambígua ainda não decide. Padrão: true. */
+  final?: boolean;
+  /** Já se ouviu uma pessoa nesta ligação: frase de operadora não vale mais. */
+  personHeard?: boolean;
 }
 
 interface PhraseRule {
@@ -90,6 +94,10 @@ const CARRIER_PHRASES: readonly PhraseRule[] = [
   { label: 'voicemail', phrase: 'desligado ou fora da area' },
   { label: 'voicemail', phrase: 'esta fora da area de cobertura' },
   { label: 'voicemail', phrase: 'fora da area de cobertura' },
+  // Específicas ("número destino/chamado..."): ninguém fala assim numa conversa.
+  { label: 'no_answer', phrase: 'numero destino esta fora de servico' },
+  { label: 'no_answer', phrase: 'numero chamado esta fora de servico' },
+  { label: 'no_answer', phrase: 'destino esta fora de servico' },
   { label: 'no_answer', phrase: 'fora de area' },
   { label: 'no_answer', phrase: 'esta fora de area ou indisponivel' },
   { label: 'no_answer', phrase: 'fora de area ou indisponivel' },
@@ -126,6 +134,72 @@ const GREETINGS = ['quem fala', 'pois nao', 'alo', 'ola', 'oi', 'pronto', 'diga'
 
 const UNKNOWN: LiveAmdDecision = { label: 'unknown', phrase: null, confidence: 0 };
 
+/**
+ * Frases que gente também diz numa conversa ("o site está fora do ar", "cai na
+ * caixa postal"). Só decidem com a fala fechada.
+ */
+const AMBIGUOUS_PHRASES: ReadonlySet<string> = new Set([
+  'nao pode atender',
+  'no momento nao pode atender',
+  'fora do ar',
+  'esta fora do ar',
+  'fora de servico',
+  'esta fora de servico',
+  'fora de area',
+  'caixa postal',
+  'caixa de mensagens',
+  'fora ou indisponivel',
+]);
+
+/**
+ * Sinais claros de conversa: falas que operadora e triagem do celular não dizem.
+ * Palavra desconhecida sozinha NÃO é prova de pessoa: gravação mal transcrita é comum.
+ */
+const PERSON_MARKERS = [
+  'alo',
+  'quem fala',
+  'quem e',
+  'quem esta falando',
+  'quem gostaria',
+  'quem seria',
+  'pois nao',
+  'pode falar',
+  'tudo bem',
+  'tudo bom',
+  'bom dia',
+  'boa tarde',
+  'boa noite',
+  'eu',
+  'ele',
+  'ela',
+  'nosso',
+  'nossa',
+  'ontem',
+  'quer',
+  'to',
+  'ne',
+  'a gente',
+  'da onde',
+  'de onde',
+  'nao nao',
+  'me liga',
+  'sou eu',
+  'aqui e',
+] as const;
+
+/**
+ * Gravação (triagem do celular ou operadora mal transcrita) que contém um marcador
+ * e não é pessoa. Vistos no replay das ligações desligadas em 30 dias.
+ */
+const RECORDING_GARBLES: readonly RegExp[] = [
+  /\benquanto eu\b/g,
+  /\beu conecto\b/g,
+  /\beu completar\b/g,
+  /\bdeixa eu so(?: nao| mentir)?(?= o$| o numero| mensagem|$)/g,
+  /\bnossa pessoa\b/g,
+  /\bne caixa\b/g,
+];
+
 function stripAccents(text: string): string {
   return text
     .replace(/[áàâã]/g, 'a')
@@ -155,17 +229,35 @@ function hasToken(text: string, token: string): boolean {
   return text.split(' ').some((word) => word.startsWith(stem) && word.length + 2 >= token.length);
 }
 
-function matchCarrier(text: string): { label: PhraseRule['label']; phrase: string; confidence: number } | null {
+/**
+ * Há uma pessoa falando? Na parcial a última palavra ainda muda, então não conta
+ * (nem o "oi" sozinho com que a triagem começa). Quem chama guarda o "sim" até o
+ * fim da ligação.
+ */
+export function detectPersonSpeech(transcript: string, options: { final?: boolean } = {}): boolean {
+  const final = options.final ?? true;
+  let text = normalizeLiveAmdText(transcript);
+  for (const garble of RECORDING_GARBLES) text = text.replace(garble, ' ');
+  const words = text.split(' ').filter(Boolean);
+  text = (final ? words : words.slice(0, -1)).join(' ');
+  if (final && text === 'oi') return true;
+  return PERSON_MARKERS.some((marker) => hasPhrase(text, marker));
+}
+
+type CarrierMatch = { label: PhraseRule['label']; phrase: string; confidence: number };
+
+/** `allowed` descarta a frase que, neste contexto, não pode ser lida como gravação. */
+function matchCarrier(text: string, allowed: (phrase: string) => boolean): CarrierMatch | null {
   let best: PhraseRule | null = null;
   for (const rule of CARRIER_PHRASES) {
-    if (!hasPhrase(text, rule.phrase)) continue;
+    if (!hasPhrase(text, rule.phrase) || !allowed(rule.phrase)) continue;
     if (!best || rule.phrase.length > best.phrase.length) best = rule;
   }
   if (best) return { label: best.label, phrase: best.phrase, confidence: 0.92 };
 
   let fragment: (typeof CARRIER_FRAGMENTS)[number] | null = null;
   for (const rule of CARRIER_FRAGMENTS) {
-    if (!rule.parts.every((part) => hasToken(text, part))) continue;
+    if (!rule.parts.every((part) => hasToken(text, part)) || !allowed(rule.phrase)) continue;
     const size = rule.parts.join(' ').length;
     const current = fragment ? fragment.parts.join(' ').length : 0;
     if (!fragment || size > current) fragment = rule;
@@ -182,11 +274,22 @@ function soundsLikePerson(text: string): boolean {
 
 export function classifyLiveAmd(input: LiveAmdInput): LiveAmdDecision {
   const text = normalizeLiveAmdText(input.transcript);
-  const carrier = text ? matchCarrier(text) : null;
+  const final = input.final ?? true;
+  const person = input.personHeard === true || detectPersonSpeech(text, { final });
+  let waitingForEnd = false;
+  const allowed = (phrase: string) => {
+    if (person) return false;
+    if (!AMBIGUOUS_PHRASES.has(phrase)) return true;
+    // O sinal de conversa pode vir depois da frase: espera a fala fechar.
+    if (!final) waitingForEnd = true;
+    return final;
+  };
+  const carrier = text ? matchCarrier(text, allowed) : null;
   if (carrier) {
     return { label: carrier.label, phrase: carrier.phrase, confidence: carrier.confidence };
   }
-  if (text && soundsLikePerson(text)) {
+  if (waitingForEnd) return UNKNOWN;
+  if (text && (person || soundsLikePerson(text))) {
     return { label: 'human', phrase: null, confidence: 0.6 };
   }
   const elapsed = input.elapsedMs ?? 0;

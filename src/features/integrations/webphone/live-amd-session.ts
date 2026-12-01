@@ -1,4 +1,4 @@
-import { classifyLiveAmd, type LiveAmdDecision, type LiveAmdLabel } from '@/features/calls/live-amd-phrases';
+import { classifyLiveAmd, detectPersonSpeech, type LiveAmdDecision, type LiveAmdLabel } from '@/features/calls/live-amd-phrases';
 
 import { LIVE_AMD_SAMPLE_RATE, LIVE_AMD_WINDOW_MS } from './assemblyai-streaming';
 import { createSlidingPcmQueue, createTranscriptLog, type TranscriptWord } from './live-amd-window';
@@ -138,6 +138,9 @@ export function createLiveAmdSession(now: () => number) {
   let activityRequested = false;
   let closed = false;
   let lastEnergyAtMs: number | null = null;
+  // Ouviu pessoa uma vez, vale até o fim: nenhuma frase de operadora desliga mais.
+  let personHeard = false;
+  let turnFinal = true;
 
   const audioMs = () => Math.round((samplesSeen / LIVE_AMD_SAMPLE_RATE) * 1000);
 
@@ -176,7 +179,13 @@ export function createLiveAmdSession(now: () => number) {
     const clock = audioMs();
     const recent = transcript.textSince(clock - LIVE_AMD_WINDOW_MS);
     const elapsedMs = recent ? 0 : forceElapsed || clock >= LIVE_AMD_WINDOW_MS ? LIVE_AMD_WINDOW_MS : clock;
-    const decision = classifyLiveAmd({ transcript: recent, elapsedMs, hadEnergy: windowHadEnergy(clock) });
+    const decision = classifyLiveAmd({
+      transcript: recent,
+      elapsedMs,
+      hadEnergy: windowHadEnergy(clock),
+      final: turnFinal,
+      personHeard,
+    });
     const changed = decision.label !== lastDecision.label || decision.phrase !== lastDecision.phrase;
     lastDecision = decision;
     const clear = CLEAR_SIGNAL.has(decision.label as LiveAmdLabel);
@@ -266,7 +275,11 @@ export function createLiveAmdSession(now: () => number) {
         return emptyEffect();
       }
       turnCount += 1;
-      transcript.applyTurn(wordsFromTurn(message, audioMs()), message.end_of_turn === true);
+      const words = wordsFromTurn(message, audioMs());
+      turnFinal = message.end_of_turn === true;
+      transcript.applyTurn(words, turnFinal);
+      // Olha a fala inteira do turno, antes do recorte dos 15 segundos.
+      personHeard ||= detectPersonSpeech(words.map((word) => word.text).join(' '), { final: turnFinal });
       return decide(false);
     },
     onCallEnded(): LiveAmdEffect {
@@ -278,6 +291,7 @@ export function createLiveAmdSession(now: () => number) {
         transcript: recent,
         elapsedMs: recent ? 0 : LIVE_AMD_WINDOW_MS,
         hadEnergy: windowHadEnergy(clock),
+        personHeard,
       });
       lastDecision = decision;
       const requestNextActivity = !activityRequested;
