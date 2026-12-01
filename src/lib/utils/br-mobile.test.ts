@@ -4,8 +4,8 @@ import { celularBr, escolherCelular } from './br-mobile';
 
 describe('celularBr / escolherCelular', () => {
   it('só celular brasileiro', () => {
-    expect(celularBr('+55 14 98121-9401')).toBe('5514981219401');
-    expect(celularBr('(14) 98121-9401')).toBe('5514981219401');
+    expect(celularBr('+55 11 90000-0000')).toBe('5511900000000');
+    expect(celularBr('(11) 90000-0000')).toBe('5511900000000');
     expect(celularBr('+55 11 3456-7890')).toBeNull();
     expect(celularBr('+90 533 412 8797')).toBeNull();
     expect(celularBr(null)).toBeNull();

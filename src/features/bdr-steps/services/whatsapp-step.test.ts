@@ -11,7 +11,7 @@ import {
 const EXEC = '0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e';
 const base: SinaisWhatsApp = {
   bloqueio: null, descadastrado: false, perdido: false, recusouNaLigacao: false, whatsappInvalido: false,
-  celular: '5514981219401', enviadosPelaAna: 0, autorizouNaLigacao: false, respondeuEmail: false, aberturasEmail: 0,
+  celular: '5511900000000', enviadosPelaAna: 0, autorizouNaLigacao: false, respondeuEmail: false, aberturasEmail: 0,
 };
 
 describe('autorizouNasInformacoes', () => {
@@ -31,7 +31,7 @@ describe('decidirWhatsApp', () => {
   it('envia com qualquer um dos três sinais', () => {
     expect(decidirWhatsApp({ ...base, autorizouNaLigacao: true })).toMatchObject({ enviar: true, sinal: 'autorizou_na_ligacao' });
     expect(decidirWhatsApp({ ...base, respondeuEmail: true })).toMatchObject({ enviar: true, sinal: 'respondeu_email' });
-    expect(decidirWhatsApp({ ...base, aberturasEmail: 2 })).toMatchObject({ enviar: true, sinal: 'abriu_emails', telefone: '5514981219401' });
+    expect(decidirWhatsApp({ ...base, aberturasEmail: 2 })).toMatchObject({ enviar: true, sinal: 'abriu_emails', telefone: '5511900000000' });
   });
   it('bloqueios vencem o sinal', () => {
     const s = { ...base, autorizouNaLigacao: true };
