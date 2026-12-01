@@ -36,6 +36,8 @@ export interface PaceKpiCardProps {
   help: string;
   /** Métrica de razão: sem barra, sem "hoje", rodapé "na/abaixo da meta". */
   isRate?: boolean;
+  /** Rodapé próprio de um card de razão (substitui "na/abaixo da meta"). */
+  rateFooter?: string;
   /** Posição do ideal na barra (0..1); `null` = sem marcador. */
   markerFraction?: number | null;
   /** O que falta hoje para fechar o dia no ritmo (ou a cota do dia, se no ritmo). */
@@ -56,6 +58,7 @@ export function PaceKpiCard({
   status,
   help,
   isRate = false,
+  rateFooter,
   markerFraction = null,
   today = null,
   remainingText = null,
@@ -125,7 +128,7 @@ export function PaceKpiCard({
       <div className="mt-auto flex min-h-[14px] flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 pt-2 text-[11px] leading-tight">
         {isRate ? (
           <span className={cn('whitespace-nowrap font-semibold', style.text)}>
-            {pct !== null ? RATE_FOOTER[status] : 'sem meta'}
+            {rateFooter ?? (pct !== null ? RATE_FOOTER[status] : 'sem meta')}
           </span>
         ) : today ? (
           <span className={cn('whitespace-nowrap font-semibold', style.text)}>
