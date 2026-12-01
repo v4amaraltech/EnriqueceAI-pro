@@ -14,14 +14,9 @@ import {
 } from '@/shared/components/ui/dialog';
 
 import { enrollLeads } from '@/features/cadences/actions/manage-cadences';
+import { AutoSendConfirmation } from '@/features/cadences/components/AutoSendConfirmation';
 import { notifyEnrollErrors } from '@/features/cadences/utils/enroll-errors';
-import { fetchActiveCadences } from '@/features/leads/actions/fetch-active-cadences';
-
-interface ActiveCadence {
-  id: string;
-  name: string;
-  total_steps: number;
-}
+import { type ActiveCadence, fetchActiveCadences } from '@/features/leads/actions/fetch-active-cadences';
 
 interface StartProspectingDialogProps {
   open: boolean;
@@ -35,6 +30,7 @@ export function StartProspectingDialog({ open, onOpenChange, leadIds, remaining 
   const [isPending, startTransition] = useTransition();
   const [cadences, setCadences] = useState<ActiveCadence[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [confirming, setConfirming] = useState<ActiveCadence | null>(null);
 
   const leadsToEnroll = leadIds.slice(0, Math.max(remaining, 1));
   const enrollCount = leadsToEnroll.length;
@@ -42,7 +38,7 @@ export function StartProspectingDialog({ open, onOpenChange, leadIds, remaining 
   useEffect(() => {
     if (open && !loaded) {
       startTransition(async () => {
-        const result = await fetchActiveCadences();
+        const result = await fetchActiveCadences({ withAutoSend: true });
         if (result.success) {
           setCadences(result.data);
         }
@@ -56,12 +52,20 @@ export function StartProspectingDialog({ open, onOpenChange, leadIds, remaining 
     if (!nextOpen) {
       setLoaded(false);
       setCadences([]);
+      setConfirming(null);
     }
   }
 
-  function handleEnroll(cadenceId: string) {
+  function handlePick(cadence: ActiveCadence) {
+    if (cadence.auto_send) setConfirming(cadence);
+    else handleEnroll(cadence.id, false);
+  }
+
+  function handleEnroll(cadenceId: string, confirmAutoSend: boolean) {
     startTransition(async () => {
-      const result = await enrollLeads(cadenceId, leadsToEnroll);
+      const result = confirmAutoSend
+        ? await enrollLeads(cadenceId, leadsToEnroll, 'active', { confirmAutoSend })
+        : await enrollLeads(cadenceId, leadsToEnroll);
       if (result.success) {
         if (result.data.enrolled > 0) {
           toast.success(
@@ -72,7 +76,7 @@ export function StartProspectingDialog({ open, onOpenChange, leadIds, remaining 
           notifyEnrollErrors(0, result.data.errors, 'Erro ao inscrever');
           if (result.data.errors.length === 0) toast.error('Erro ao inscrever');
         }
-        onOpenChange(false);
+        handleOpenChange(false);
         router.refresh();
       } else {
         toast.error(result.error);
@@ -97,6 +101,14 @@ export function StartProspectingDialog({ open, onOpenChange, leadIds, remaining 
           </DialogDescription>
         </DialogHeader>
 
+        {confirming?.auto_send ? (
+          <AutoSendConfirmation
+            items={[{ id: confirming.id, name: confirming.name, autoSend: confirming.auto_send, count: enrollCount }]}
+            pending={isPending}
+            onConfirm={() => handleEnroll(confirming.id, true)}
+            onBack={() => setConfirming(null)}
+          />
+        ) : (
         <div className="max-h-64 overflow-y-auto">
           {leadIds.length === 0 ? (
             <p className="py-8 text-center text-sm text-[var(--muted-foreground)]">
@@ -118,7 +130,7 @@ export function StartProspectingDialog({ open, onOpenChange, leadIds, remaining 
                   type="button"
                   className="flex w-full items-center justify-between rounded-md border p-3 text-left hover:bg-[var(--muted)] transition-colors"
                   disabled={isPending}
-                  onClick={() => handleEnroll(cadence.id)}
+                  onClick={() => handlePick(cadence)}
                 >
                   <div>
                     <p className="text-sm font-medium">
@@ -131,6 +143,7 @@ export function StartProspectingDialog({ open, onOpenChange, leadIds, remaining 
             </div>
           )}
         </div>
+        )}
       </DialogContent>
     </Dialog>
   );

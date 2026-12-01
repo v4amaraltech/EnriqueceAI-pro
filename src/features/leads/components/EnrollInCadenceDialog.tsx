@@ -24,8 +24,9 @@ import {
 
 import { SKIP_NOTE_MAX, SWITCH_REASONS, type SwitchReason } from '@/features/activities/constants/skip-reasons';
 import { enrollLeads, switchLeadsCadence } from '@/features/cadences/actions/manage-cadences';
+import { AutoSendConfirmation } from '@/features/cadences/components/AutoSendConfirmation';
 import { notifyEnrollErrors } from '@/features/cadences/utils/enroll-errors';
-import { fetchActiveCadences } from '../actions/fetch-active-cadences';
+import { type ActiveCadence, fetchActiveCadences } from '../actions/fetch-active-cadences';
 
 interface EnrollInCadenceDialogProps {
   open: boolean;
@@ -37,12 +38,6 @@ interface EnrollInCadenceDialogProps {
   onSuccess?: () => void;
 }
 
-interface ActiveCadence {
-  id: string;
-  name: string;
-  total_steps: number;
-}
-
 export function EnrollInCadenceDialog({ open, onOpenChange, leadIds, mode = 'enroll', onSuccess }: EnrollInCadenceDialogProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -52,6 +47,8 @@ export function EnrollInCadenceDialog({ open, onOpenChange, leadIds, mode = 'enr
   // Trocar cadência exige motivo (1 clique). Sem ele a lista fica bloqueada.
   const [reason, setReason] = useState<SwitchReason | null>(null);
   const [note, setNote] = useState('');
+  // Cadência automática escolhida, aguardando a confirmação (2ª etapa).
+  const [confirming, setConfirming] = useState<ActiveCadence | null>(null);
 
   const count = leadIds.length;
   const isBulk = count > 1;
@@ -63,7 +60,7 @@ export function EnrollInCadenceDialog({ open, onOpenChange, leadIds, mode = 'enr
   useEffect(() => {
     if (open && !loaded) {
       startTransition(async () => {
-        const result = await fetchActiveCadences(isSwitch ? { forSwitch: true } : {});
+        const result = await fetchActiveCadences({ withAutoSend: true, forSwitch: isSwitch });
         if (result.success) {
           setCadences(result.data);
         }
@@ -81,16 +78,29 @@ export function EnrollInCadenceDialog({ open, onOpenChange, leadIds, mode = 'enr
       setEnrollingId(null);
       setReason(null);
       setNote('');
+      setConfirming(null);
     }
   }
 
-  function handleEnroll(cadenceId: string) {
+  function handlePick(cadence: ActiveCadence) {
+    if (needsReason) return;
+    if (cadence.auto_send) setConfirming(cadence);
+    else handleEnroll(cadence.id, false);
+  }
+
+  function handleEnroll(cadenceId: string, confirmAutoSend: boolean) {
     if (needsReason) return;
     setEnrollingId(cadenceId);
     startTransition(async () => {
       const result = isSwitch
-        ? await switchLeadsCadence(cadenceId, leadIds, { reason: reason ?? undefined, note: note.trim() || undefined })
-        : await enrollLeads(cadenceId, leadIds);
+        ? await switchLeadsCadence(cadenceId, leadIds, {
+            reason: reason ?? undefined,
+            note: note.trim() || undefined,
+            ...(confirmAutoSend && { confirmAutoSend }),
+          })
+        : confirmAutoSend
+          ? await enrollLeads(cadenceId, leadIds, 'active', { confirmAutoSend })
+          : await enrollLeads(cadenceId, leadIds);
       setEnrollingId(null);
       if (result.success) {
         if (result.data.enrolled > 0) {
@@ -138,6 +148,15 @@ export function EnrollInCadenceDialog({ open, onOpenChange, leadIds, mode = 'enr
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
+        {confirming?.auto_send ? (
+          <AutoSendConfirmation
+            items={[{ id: confirming.id, name: confirming.name, autoSend: confirming.auto_send, count }]}
+            pending={!!enrollingId}
+            onConfirm={() => handleEnroll(confirming.id, true)}
+            onBack={() => setConfirming(null)}
+          />
+        ) : (
+          <>
         {isSwitch && (
           <div className="space-y-2">
             <Label className="text-sm font-semibold">Motivo da troca</Label>
@@ -188,7 +207,7 @@ export function EnrollInCadenceDialog({ open, onOpenChange, leadIds, mode = 'enr
                     type="button"
                     className="flex w-full items-center justify-between rounded-md border p-3 text-left hover:bg-[var(--muted)] transition-colors disabled:opacity-50"
                     disabled={!!enrollingId || needsReason}
-                    onClick={() => handleEnroll(cadence.id)}
+                    onClick={() => handlePick(cadence)}
                   >
                     <div>
                       <p className="text-sm font-medium">
@@ -211,6 +230,8 @@ export function EnrollInCadenceDialog({ open, onOpenChange, leadIds, mode = 'enr
             </div>
           )}
         </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

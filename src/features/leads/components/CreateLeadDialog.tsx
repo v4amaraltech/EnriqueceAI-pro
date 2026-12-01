@@ -28,17 +28,13 @@ import {
 import { Separator } from '@/shared/components/ui/separator';
 
 import type { LeadSourceOption } from '../actions/get-lead-source-options';
+import { autoSendChannels, autoSendTiming } from '@/features/cadences/utils/auto-send';
+
 import { LEAD_SOURCE_OPTIONS, SEGMENTO_OPTIONS } from '../schemas/lead.schemas';
 import { getCanalOptions } from '../utils/canal-options';
 import { createLead } from '../actions/create-lead';
-import { fetchActiveCadences } from '../actions/fetch-active-cadences';
+import { type ActiveCadence, fetchActiveCadences } from '../actions/fetch-active-cadences';
 import { fetchOrgMembersAuth, type OrgMemberOption } from '../actions/fetch-org-members';
-
-interface ActiveCadence {
-  id: string;
-  name: string;
-  total_steps: number;
-}
 
 interface CreateLeadDialogProps {
   open: boolean;
@@ -62,6 +58,7 @@ const INITIAL_FORM = {
   cadence_id: '',
   enrollment_mode: 'immediate' as 'immediate' | 'scheduled',
   scheduled_start: '',
+  confirm_auto_send: false,
 };
 
 export function CreateLeadDialog({ open, onOpenChange, currentUserId, leadSourceOptions }: CreateLeadDialogProps) {
@@ -92,7 +89,7 @@ export function CreateLeadDialog({ open, onOpenChange, currentUserId, leadSource
 
     Promise.all([
       fetchOrgMembersAuth(),
-      fetchActiveCadences(),
+      fetchActiveCadences({ withAutoSend: true }),
       import('@/features/settings-prospecting/actions/standard-field-settings').then((m) => m.listStandardFieldSettingsForMember()),
       import('@/features/leads/actions/get-job-title-options').then((m) => m.getJobTitleOptions()),
     ]).then(
@@ -141,6 +138,7 @@ export function CreateLeadDialog({ open, onOpenChange, currentUserId, leadSource
 
   const hasCadence = form.cadence_id !== '';
   const isScheduled = form.enrollment_mode === 'scheduled';
+  const autoSend = cadences.find((c) => c.id === form.cadence_id)?.auto_send ?? null;
 
   // Field-level validation
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -160,7 +158,8 @@ export function CreateLeadDialog({ open, onOpenChange, currentUserId, leadSource
   if (!form.assigned_to) fieldErrors.assigned_to = 'Responsável obrigatório';
 
   const isFormValid = Object.keys(fieldErrors).length === 0 &&
-    (!isScheduled || !hasCadence || form.scheduled_start !== '');
+    (!isScheduled || !hasCadence || form.scheduled_start !== '') &&
+    (!autoSend || form.confirm_auto_send);
 
   function fieldError(field: string): string | undefined {
     return touched.has(field) ? fieldErrors[field] : undefined;
@@ -183,6 +182,7 @@ export function CreateLeadDialog({ open, onOpenChange, currentUserId, leadSource
         assigned_to: form.assigned_to,
         cadence_id: form.cadence_id || undefined,
         enrollment_mode: form.enrollment_mode,
+        confirm_auto_send: !!autoSend && form.confirm_auto_send,
       };
 
       if (form.enrollment_mode === 'scheduled' && form.scheduled_start) {
@@ -193,6 +193,7 @@ export function CreateLeadDialog({ open, onOpenChange, currentUserId, leadSource
 
       if (result.success) {
         toast.success('Lead criado com sucesso');
+        if (result.data.warning) toast.warning(result.data.warning, { duration: 15_000 });
         handleOpenChange(false);
         router.push(`/leads/${result.data.id}`);
       } else {
@@ -318,7 +319,8 @@ export function CreateLeadDialog({ open, onOpenChange, currentUserId, leadSource
                     <Select
                       value={form.cadence_id || 'none'}
                       onValueChange={(v) => {
-                        setForm({ ...form, cadence_id: v === 'none' ? '' : v });
+                        // A confirmação vale para a cadência escolhida: trocou, marca de novo.
+                        setForm({ ...form, cadence_id: v === 'none' ? '' : v, confirm_auto_send: false });
                         setCadenceSearch('');
                       }}
                     >
@@ -348,6 +350,27 @@ export function CreateLeadDialog({ open, onOpenChange, currentUserId, leadSource
                     </Select>
                   </div>
                 </div>
+
+                {autoSend && (
+                  <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                    <p>
+                      Esta cadência envia <strong>{autoSendChannels(autoSend)}</strong> automático para
+                      este lead.
+                    </p>
+                    <p className="text-xs text-[var(--muted-foreground)] dark:text-[var(--foreground)]">
+                      {isScheduled
+                        ? 'O envio é programado a partir da data de início escolhida, em dia útil e horário comercial.'
+                        : autoSendTiming(autoSend)}
+                    </p>
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <Checkbox
+                        checked={form.confirm_auto_send}
+                        onCheckedChange={(v) => setForm({ ...form, confirm_auto_send: v === true })}
+                      />
+                      <span className="font-medium">Confirmo o envio automático para este lead</span>
+                    </label>
+                  </div>
+                )}
               </div>
             </div>
 

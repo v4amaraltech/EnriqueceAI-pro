@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import { Info, Loader2 } from 'lucide-react';
 
+import { AutoSendConfirmation } from '@/features/cadences/components/AutoSendConfirmation';
+
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { Checkbox } from '@/shared/components/ui/checkbox';
@@ -47,6 +49,9 @@ export function StartNewLeadsModal({
     toggleCanal,
     quantity,
     setQuantity,
+    autoSendPlan,
+    autoSendStatus,
+    retryAutoSend,
     startLeads,
     isStarting,
     todayActivities,
@@ -136,16 +141,32 @@ export function StartNewLeadsModal({
     }
   }
 
+  const [confirming, setConfirming] = useState(false);
+
+  function handleOpenChange(next: boolean) {
+    if (!next) setConfirming(false);
+    onOpenChange(next);
+  }
+
   function handleStart() {
+    if (autoSendPlan.length > 0) {
+      setConfirming(true);
+      return;
+    }
     startLeads();
-    onOpenChange(false);
+    handleOpenChange(false);
+  }
+
+  function handleConfirm() {
+    startLeads({ confirmAutoSend: true });
+    handleOpenChange(false);
   }
 
   // Tooltip state for chart bars
   const [hoveredBar, setHoveredBar] = useState<number | null>(null);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-3xl h-[95vh] overflow-y-auto">
         {/* Zone 1 - Header */}
         <DialogHeader>
@@ -154,7 +175,22 @@ export function StartNewLeadsModal({
           </DialogTitle>
         </DialogHeader>
 
-        {isLoading ? (
+        {confirming && autoSendPlan.length > 0 ? (
+          <div className="space-y-3">
+            {effectiveQuantity > autoSendPlan.reduce((sum, item) => sum + item.count, 0) && (
+              <p className="text-sm text-[var(--muted-foreground)]">
+                Ao todo {effectiveQuantity} leads serão iniciados; os demais vão para cadências sem envio
+                automático.
+              </p>
+            )}
+            <AutoSendConfirmation
+              items={autoSendPlan}
+              pending={isStarting}
+              onConfirm={handleConfirm}
+              onBack={() => setConfirming(false)}
+            />
+          </div>
+        ) : isLoading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-[var(--muted-foreground)]" />
           </div>
@@ -410,6 +446,21 @@ export function StartNewLeadsModal({
               </div>
             )}
 
+            {autoSendStatus === 'error' && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm"
+              >
+                <span>
+                  Não foi possível conferir quais cadências enviam sozinhas. Nenhum lead será iniciado
+                  até conferir.
+                </span>
+                <Button type="button" variant="outline" size="sm" onClick={retryAutoSend}>
+                  Tentar de novo
+                </Button>
+              </div>
+            )}
+
             {/* Zone 7 - Footer */}
             <div className="flex items-center justify-between border-t pt-4">
               <p className="text-xs text-[var(--muted-foreground)]">
@@ -420,7 +471,7 @@ export function StartNewLeadsModal({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => onOpenChange(false)}
+                  onClick={() => handleOpenChange(false)}
                   disabled={isStarting}
                 >
                   Cancelar
@@ -430,6 +481,7 @@ export function StartNewLeadsModal({
                   onClick={handleStart}
                   disabled={
                     isStarting ||
+                    autoSendStatus !== 'ok' ||
                     selectedIds.size === 0 ||
                     totalAvailable === 0
                   }

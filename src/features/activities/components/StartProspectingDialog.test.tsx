@@ -10,7 +10,18 @@ vi.mock('sonner', () => ({ toast: m.toast }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/features/cadences/actions/manage-cadences', () => ({ enrollLeads: m.enrollLeads }));
 vi.mock('@/features/leads/actions/fetch-active-cadences', () => ({
-  fetchActiveCadences: vi.fn().mockResolvedValue({ success: true, data: [{ id: 'c1', name: 'Cadência B', total_steps: 3 }] }),
+  fetchActiveCadences: vi.fn().mockResolvedValue({
+    success: true,
+    data: [
+      { id: 'c1', name: 'Cadência B', total_steps: 3 },
+      {
+        id: 'c2',
+        name: 'Cadência automática',
+        total_steps: 2,
+        auto_send: { email: false, whatsapp: true, firstStep: 1, immediate: true },
+      },
+    ],
+  }),
 }));
 
 import { StartProspectingDialog } from './StartProspectingDialog';
@@ -44,5 +55,20 @@ describe('StartProspectingDialog — aviso de pulados', () => {
   it('erro que não é de pulado mantém o toast atual', async () => {
     await enrollWith({ enrolled: 0, errors: ['Lead L1: não encontrado'] }, ['L1']);
     await waitFor(() => expect(m.toast.error).toHaveBeenCalledWith('Lead L1: não encontrado'));
+  });
+});
+
+describe('StartProspectingDialog — cadência que envia sozinha', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('só inscreve ao confirmar, com o número limitado pelo que falta da meta', async () => {
+    m.enrollLeads.mockResolvedValue({ success: true, data: { enrolled: 2, errors: [] } });
+    render(<StartProspectingDialog open onOpenChange={vi.fn()} leadIds={['L1', 'L2', 'L3']} remaining={2} />);
+    await userEvent.click(await screen.findByText(/Cadência automática/));
+    expect(m.enrollLeads).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar envio para 2 leads' }));
+    await waitFor(() =>
+      expect(m.enrollLeads).toHaveBeenCalledWith('c2', ['L1', 'L2'], 'active', { confirmAutoSend: true }),
+    );
   });
 });

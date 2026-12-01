@@ -38,6 +38,11 @@ vi.mock('./enrich-lead', () => ({
   enrichLeadAction: (...args: unknown[]) => mockEnrichLeadAction(...args),
 }));
 
+const mockLoadCadenceAutoSend = vi.fn();
+vi.mock('@/features/cadences/services/auto-send', () => ({
+  loadCadenceAutoSend: (...args: unknown[]) => mockLoadCadenceAutoSend(...args),
+}));
+
 import { revalidatePath } from 'next/cache';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { createLead } from './create-lead';
@@ -130,6 +135,8 @@ describe('createLead', () => {
   beforeEach(() => {
     resetMocks();
     mockCreateNotifications.mockClear();
+    mockEnrollLeads.mockClear();
+    mockLoadCadenceAutoSend.mockReset().mockResolvedValue({ autoSend: null, error: null });
     mockEnrollLeads.mockResolvedValue({ success: true, data: { enrolled: 1, errors: [] } });
     mockEnrichLeadAction.mockResolvedValue({ success: true, data: undefined });
     // As checagens de duplicata rodam com service role (para ver a org inteira,
@@ -162,6 +169,49 @@ describe('createLead', () => {
     expect(mockEnrollLeads).not.toHaveBeenCalled();
   });
 
+  describe('cadência que envia sozinha', () => {
+    const inserts = vi.fn();
+    beforeEach(() => {
+      inserts.mockClear();
+      let callCount = 0;
+      mockFrom.mockImplementation(() => {
+        callCount++;
+        if (callCount === 1) return makeOrgMemberChain('org-1');
+        if (callCount === 2) return makeSubscriptionChain(null);
+        if (callCount === 3) return makeAssigneeChain(true);
+        if (callCount === 4) return makeDuplicateCheckChain(null);
+        if (callCount === 5) return makePhoneCheckChain();
+        inserts();
+        return makeInsertChain('new-lead-id');
+      });
+    });
+
+    it.each([
+      ['sem confirmação', { autoSend: { email: true }, error: null }, 'Confirme o envio'],
+      ['sem conseguir conferir', { autoSend: null, error: 'boom' }, 'Não foi possível conferir'],
+    ])('%s: recusa antes de criar o lead', async (_caso, check, message) => {
+      mockLoadCadenceAutoSend.mockResolvedValue(check);
+      const result = await createLead({ ...validInput, cadence_id: CADENCE_UUID });
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error).toContain(message);
+      expect(inserts).not.toHaveBeenCalled();
+      expect(mockEnrollLeads).not.toHaveBeenCalled();
+    });
+
+    it('confirmado no formulário: cria e inscreve com a confirmação', async () => {
+      mockLoadCadenceAutoSend.mockResolvedValue({ autoSend: { email: true }, error: null });
+      const result = await createLead({
+        ...validInput,
+        cadence_id: CADENCE_UUID,
+        confirm_auto_send: true,
+      });
+      expect(result.success).toBe(true);
+      expect(mockEnrollLeads).toHaveBeenCalledWith(CADENCE_UUID, ['new-lead-id'], 'active', {
+        confirmAutoSend: true,
+      });
+    });
+  });
+
   it('should enroll in cadence with immediate mode', async () => {
     let callCount = 0;
     mockFrom.mockImplementation(() => {
@@ -181,40 +231,78 @@ describe('createLead', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(mockEnrollLeads).toHaveBeenCalledWith(CADENCE_UUID, ['new-lead-id'], 'active');
+    expect(mockEnrollLeads).toHaveBeenCalledWith(CADENCE_UUID, ['new-lead-id'], 'active', {
+      confirmAutoSend: false,
+    });
   });
 
-  it('should enroll with scheduled start and update next_step_due', async () => {
+  describe('início agendado', () => {
     const scheduledDate = '2026-03-01T09:00:00.000Z';
-    let callCount = 0;
-    const updateMock = vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue({
-        eq: vi.fn().mockResolvedValue({ error: null }),
-      }),
+    const updateMock = vi.fn();
+    const scheduled = () =>
+      createLead({
+        ...validInput,
+        cadence_id: CADENCE_UUID,
+        enrollment_mode: 'scheduled',
+        scheduled_start: scheduledDate,
+      });
+
+    beforeEach(() => {
+      updateMock.mockClear();
+      let callCount = 0;
+      mockFrom.mockImplementation(() => {
+        callCount++;
+        if (callCount === 1) return makeOrgMemberChain('org-1');
+        if (callCount === 2) return makeSubscriptionChain(null);
+        if (callCount === 3) return makeAssigneeChain(true);
+        if (callCount === 4) return makeDuplicateCheckChain(null);
+        if (callCount === 5) return makePhoneCheckChain();
+        if (callCount === 6) return makeInsertChain('new-lead-id');
+        return { update: updateMock };
+      });
     });
 
-    mockFrom.mockImplementation(() => {
-      callCount++;
-      if (callCount === 1) return makeOrgMemberChain('org-1');
-      if (callCount === 2) return makeSubscriptionChain(null);
-      if (callCount === 3) return makeAssigneeChain(true);
-      if (callCount === 4) return makeDuplicateCheckChain(null);
-      if (callCount === 5) return makePhoneCheckChain();
-      if (callCount === 6) return makeInsertChain('new-lead-id');
-      // 7th call: update enrollment next_step_due
-      return { update: updateMock };
+    it('a inscrição já nasce pausada com a data, sem gravar nada depois', async () => {
+      const result = await scheduled();
+      expect(result).toEqual({ success: true, data: { id: 'new-lead-id' } });
+      expect(mockEnrollLeads).toHaveBeenCalledTimes(1);
+      expect(mockEnrollLeads).toHaveBeenCalledWith(CADENCE_UUID, ['new-lead-id'], 'paused', {
+        confirmAutoSend: false,
+        scheduledStartAt: scheduledDate,
+      });
+      expect(updateMock).not.toHaveBeenCalled();
     });
 
-    const result = await createLead({
-      ...validInput,
-      cadence_id: CADENCE_UUID,
-      enrollment_mode: 'scheduled',
-      scheduled_start: scheduledDate,
+    it.each([
+      ['recusa', () => mockEnrollLeads.mockResolvedValue({ success: false, error: 'Recusado.' })],
+      [
+        'insert que falha',
+        () =>
+          mockEnrollLeads.mockResolvedValue({
+            success: true,
+            data: { enrolled: 0, errors: ['x'] },
+          }),
+      ],
+      ['exceção', () => mockEnrollLeads.mockRejectedValue(new Error('boom'))],
+    ])('%s: o lead fica, o usuário é avisado e não há 2ª tentativa', async (_caso, arrange) => {
+      arrange();
+      const result = await scheduled();
+      expect(result.success && result.data.id).toBe('new-lead-id');
+      expect(result.success && result.data.warning).toContain('não foi agendado');
+      expect(mockEnrollLeads).toHaveBeenCalledTimes(1);
+      expect(updateMock).not.toHaveBeenCalled();
     });
 
-    expect(result.success).toBe(true);
-    expect(mockEnrollLeads).toHaveBeenCalledWith(CADENCE_UUID, ['new-lead-id'], 'active');
-    expect(updateMock).toHaveBeenCalledWith({ next_step_due: scheduledDate });
+    it('sem a data: recusa antes de criar o lead', async () => {
+      const result = await createLead({
+        ...validInput,
+        cadence_id: CADENCE_UUID,
+        enrollment_mode: 'scheduled',
+      });
+      expect(result.success).toBe(false);
+      expect(mockFrom).toHaveBeenCalledTimes(5);
+      expect(mockEnrollLeads).not.toHaveBeenCalled();
+    });
   });
 
   it('should return error when org not found', async () => {

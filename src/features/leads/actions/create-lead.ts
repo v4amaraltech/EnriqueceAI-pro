@@ -11,6 +11,8 @@ import { countOrgLeads } from '../services/org-lead-count';
 import { exceedsLimit, isUnlimited } from '@/lib/utils/plan-limits';
 
 import { enrollLeads } from '@/features/cadences/actions/manage-cadences';
+import { loadCadenceAutoSend } from '@/features/cadences/services/auto-send';
+import { AUTO_SEND_NOT_CONFIRMED } from '@/features/cadences/utils/auto-send';
 import { dispatchWebhookEvent } from '@/features/cadences/services/webhook-dispatch.service';
 import { createNotificationsForOrgMembers } from '@/features/notifications/services/notification.service';
 
@@ -21,7 +23,7 @@ import { logLeadEvent } from './log-lead-event';
 
 export async function createLead(
   rawData: Record<string, unknown>,
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; warning?: string }>> {
   const parsed = createLeadSchema.safeParse(rawData);
   if (!parsed.success) {
     const firstError = parsed.error.errors[0];
@@ -134,6 +136,27 @@ export async function createLead(
     }
   }
 
+  const isScheduled = !!parsed.data.cadence_id && parsed.data.enrollment_mode === 'scheduled';
+  if (isScheduled && !parsed.data.scheduled_start) {
+    return { success: false, error: 'Informe a data de início agendado. O lead não foi criado.' };
+  }
+
+  // Antes de criar: a falha na inscrição não derruba o cadastro, então recusar depois
+  // deixaria o lead criado fora da cadência sem ninguém saber.
+  if (parsed.data.cadence_id && parsed.data.confirm_auto_send !== true) {
+    const check = await loadCadenceAutoSend(supabase, orgId, parsed.data.cadence_id);
+    if (check.error) {
+      console.error('[leads] Failed to check auto send:', check.error);
+      return {
+        success: false,
+        error: 'Não foi possível conferir se a cadência envia sozinha. O lead não foi criado; tente de novo.',
+      };
+    }
+    if (check.autoSend) {
+      return { success: false, error: `${AUTO_SEND_NOT_CONFIRMED} O lead não foi criado.` };
+    }
+  }
+
   const normalized = normalizeOriginFields(parsed.data.lead_source, parsed.data.canal || null);
 
   // 1. Create the lead
@@ -207,19 +230,24 @@ export async function createLead(
 
   // 2. Enroll in cadence if selected (non-blocking for lead creation)
   const cadenceId = parsed.data.cadence_id;
+  let warning: string | undefined;
   if (cadenceId) {
+    const confirmAutoSend = parsed.data.confirm_auto_send === true;
+    const scheduledStartAt = isScheduled ? parsed.data.scheduled_start : undefined;
+    let enrolled = false;
+    let reason = '';
     try {
-      const result = await enrollLeads(cadenceId, [leadId], 'active');
-
-      // If scheduled start, update enrollment's next_step_due
-      if (result.success && parsed.data.enrollment_mode === 'scheduled' && parsed.data.scheduled_start) {
-        await from(supabase, 'cadence_enrollments')
-          .update({ next_step_due: parsed.data.scheduled_start })
-          .eq('lead_id', leadId)
-          .eq('cadence_id', cadenceId);
-      }
-    } catch {
+      const result = scheduledStartAt
+        ? await enrollLeads(cadenceId, [leadId], 'paused', { confirmAutoSend, scheduledStartAt })
+        : await enrollLeads(cadenceId, [leadId], 'active', { confirmAutoSend });
+      enrolled = result.success && result.data.enrolled > 0;
+      if (!result.success) reason = ` Motivo: ${result.error}`;
+    } catch (err) {
       // Enrollment failure should not fail lead creation
+      console.error('[leads] Failed to enroll new lead:', err);
+    }
+    if (scheduledStartAt && !enrolled) {
+      warning = `O lead foi criado, mas o início na cadência não foi agendado.${reason} Confira a ficha do lead antes de inscrever de novo: pela ficha a cadência começa na hora.`;
     }
   }
 
@@ -239,7 +267,7 @@ export async function createLead(
 
   revalidatePath('/leads');
 
-  return { success: true, data: { id: leadId } };
+  return { success: true, data: { id: leadId, ...(warning && { warning }) } };
 }
 
 async function fireLeadThresholdAlert(orgId: string, used: number, limit: number): Promise<void> {

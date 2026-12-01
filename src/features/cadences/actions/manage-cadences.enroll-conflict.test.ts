@@ -116,7 +116,7 @@ describe('enrollLeads — lead já em outra cadência', () => {
   it('(e) EXCEÇÃO: lead em standard + inscrição em auto_email => inscreve', async () => {
     target = { ...target, type: 'auto_email' };
     openEnrollments = [open('L1', STD_A)];
-    const res = await enrollLeads(TARGET, ['L1']);
+    const res = await enrollLeads(TARGET, ['L1'], 'active', { confirmAutoSend: true });
     expect(res.success && res.data).toEqual({ enrolled: 1, errors: [] });
   });
 
