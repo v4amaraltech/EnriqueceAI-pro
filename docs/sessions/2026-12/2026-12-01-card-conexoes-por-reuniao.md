@@ -1,6 +1,6 @@
 # Handoff — 01/12/2026 — Card "Ligações p/ agendar 1 reunião"
 
-Escrito às ~14:50 (BRT), atualizado às ~16:30. Produção em `3c4667e`.
+Escrito às ~14:50 (BRT), atualizado às ~17:00. Produção do card em `3c4667e`; `main` em `54ffb34`.
 
 ## 1. Card trocado na seção "SDR selecionado" — NO AR
 
@@ -33,13 +33,20 @@ Feito em duas entregas no mesmo dia:
   - **Novembro:** 552 / 133 (2.762 ÷ 5; meta 2.000 ÷ 15), vermelho, 24%, "pior que a meta".
 - Voltar para "conexões": reverter o PR #715. Voltar para o card antigo em %: reverter #715 e #713.
 
-## 3. Para saber
+## 3. Handoffs e arrumação do repositório
 
-- Os dois PRs saíram de ramos novos criados a partir da `main` (`feat/dashboard-conexoes-por-reuniao` e `feat/dashboard-ligacoes-por-reuniao`).
-- A pasta local continua no ramo `feat/marcar-por-cima-closer-ocupado`, cujo PR (#681) já foi mesclado. Ele tem o commit local `cabdc85f` com o conteúdo do #713: **não abrir PR a partir desse ramo.**
-- As mudanças soltas do cockpit nesse ramo (`cockpit-leads.service.ts`, `portfolio-period.ts` e o teste) são de outra tarefa e ficaram de fora.
-- Nesse ramo, o `pnpm typecheck` acusa 1 erro em `src/app/docs/dev-preview-motor/page.tsx`. Esse arquivo de rascunho já estava solto no projeto e não faz parte desta mudança.
+- Os dois PRs do card saíram de ramos novos criados a partir da `main` (`feat/dashboard-conexoes-por-reuniao` e `feat/dashboard-ligacoes-por-reuniao`).
+- Handoffs levados para a `main`, cada um num PR só de documentação:
+  - **#716** (`bfee826`, 16:40): este handoff;
+  - **#717** (`54ffb34`, 16:51): `2026-12-01-fase0-desligamento-e-bloqueio.md`, que estava solto sem commit.
+- A pasta local voltou para a `main` atualizada (`54ffb34`).
+- O ramo antigo `feat/marcar-por-cima-closer-ocupado` (PR #681 já mesclado) foi **apagado**, local e no GitHub. Antes, conferi arquivo por arquivo que tudo dele já estava na `main`. A ponta era `e167b88d`, caso precise recuperar.
 
-## 4. Falta
+## 4. Para saber
+
+- Continuam soltas na `main` local, sem commit: `cockpit-leads.service.ts`, `portfolio-period.ts` (com o teste), `AGENTS.md`, `next-env.d.ts` e `supabase/.temp/cli-latest`. São de outra tarefa e não foram mexidas aqui.
+- Também continua solto o rascunho `src/app/docs/dev-preview-motor/page.tsx`, que faz o `pnpm typecheck` local acusar 1 erro. Não faz parte desta mudança.
+
+## 5. Falta
 
 - Nada desta entrega.
