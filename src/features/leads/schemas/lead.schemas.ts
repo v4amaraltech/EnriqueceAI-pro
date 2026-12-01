@@ -131,6 +131,8 @@ export const createLeadSchema = z.object({
   cadence_id: z.string().uuid('Cadência inválida').optional().or(z.literal('')),
   enrollment_mode: z.enum(['immediate', 'scheduled']).default('immediate'),
   scheduled_start: z.string().datetime({ offset: true }).optional(),
+  /** Marcada no formulário quando a cadência escolhida envia sozinha. */
+  confirm_auto_send: z.boolean().optional(),
 });
 
 // Filtros que viram cláusula uuid no banco (`assigned_to`, `cadence_id`).

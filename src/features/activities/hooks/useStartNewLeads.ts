@@ -5,6 +5,13 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { enrollLeads } from '@/features/cadences/actions/manage-cadences';
+import type { AutoSendItem } from '@/features/cadences/components/AutoSendConfirmation';
+import {
+  type CadenceAutoSend,
+  MAX_AUTO_SEND_BATCH,
+  autoSendLimitMessage,
+} from '@/features/cadences/utils/auto-send';
+import { fetchActiveCadences } from '@/features/leads/actions/fetch-active-cadences';
 
 import { fetchCadencesWithAvailability } from '../actions/fetch-cadences-with-availability';
 import type { AvailableCadence, ForecastDay, SubOriginCount } from '../types/start-new-leads';
@@ -22,13 +29,26 @@ interface UseStartNewLeadsReturn {
   toggleCanal: (canal: string) => void;
   quantity: number;
   setQuantity: (n: number) => void;
-  startLeads: () => void;
+  /** Cadências escolhidas que enviam sozinhas, com quantos leads cada uma recebe. */
+  autoSendPlan: AutoSendItem[];
+  /** Sem saber quem envia sozinha ('ok'), nada é iniciado. */
+  autoSendStatus: 'loading' | 'ok' | 'error';
+  retryAutoSend: () => void;
+  startLeads: (options?: { confirmAutoSend?: boolean }) => void;
   isStarting: boolean;
   todayActivities: number;
   newActivitiesPerDay: (dayOffset: number) => number;
 }
 
 const DAY_MULTIPLIERS = [1.0, 0.3, 0.2, 0.15, 0.1];
+
+/** Round-robin: lead 0 → cadência 0, lead 1 → cadência 1… cada lead em UMA cadência. */
+function distribute(leadIds: string[], cadenceIds: string[]): Map<string, string[]> {
+  const buckets = new Map<string, string[]>(cadenceIds.map((id) => [id, []]));
+  if (cadenceIds.length === 0) return buckets;
+  leadIds.forEach((leadId, i) => buckets.get(cadenceIds[i % cadenceIds.length]!)!.push(leadId));
+  return buckets;
+}
 
 function getBusinessDayLabels(count: number): string[] {
   const labels: string[] = [];
@@ -76,6 +96,25 @@ export function useStartNewLeads(open: boolean): UseStartNewLeadsReturn {
   const [selectedCanais, setSelectedCanais] = useState<Set<string>>(new Set());
   const [quantity, setQuantity] = useState(10);
   const [isStarting, setIsStarting] = useState(false);
+  const [autoSendById, setAutoSendById] = useState<Map<string, CadenceAutoSend>>(new Map());
+  const [autoSendStatus, setAutoSendStatus] = useState<'loading' | 'ok' | 'error'>('loading');
+
+  const loadAutoSendInfo = useCallback(async () => {
+    const active = await fetchActiveCadences({ withAutoSend: true }).catch(() => null);
+    if (!active?.success) {
+      setAutoSendStatus('error');
+      return;
+    }
+    setAutoSendById(
+      new Map(active.data.flatMap((c) => (c.auto_send ? [[c.id, c.auto_send] as const] : []))),
+    );
+    setAutoSendStatus('ok');
+  }, []);
+
+  const retryAutoSend = useCallback(() => {
+    setAutoSendStatus('loading');
+    startTransition(loadAutoSendInfo);
+  }, [loadAutoSendInfo]);
 
   // Memoized so the effect only re-runs when the canal filter actually changes
   // (the Set identity only changes on toggle)
@@ -85,7 +124,10 @@ export function useStartNewLeads(open: boolean): UseStartNewLeadsReturn {
   useEffect(() => {
     if (open) {
       startTransition(async () => {
-        const result = await fetchCadencesWithAvailability({ canais: canaisArr });
+        const [result] = await Promise.all([
+          fetchCadencesWithAvailability({ canais: canaisArr }),
+          loadAutoSendInfo(),
+        ]);
         if (result.success) {
           setCadences(result.data.cadences);
           setTotalAvailable(result.data.totalAvailable);
@@ -105,9 +147,11 @@ export function useStartNewLeads(open: boolean): UseStartNewLeadsReturn {
         setQuantity(10);
         setTotalAvailable(0);
         setAvailableLeadIds([]);
+        setAutoSendById(new Map());
+        setAutoSendStatus('loading');
       });
     }
-  }, [open, canaisArr]);
+  }, [open, canaisArr, loadAutoSendInfo]);
 
   const toggleCadence = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -162,32 +206,44 @@ export function useStartNewLeads(open: boolean): UseStartNewLeadsReturn {
     [quantity, selectedCadences],
   );
 
-  const startLeads = useCallback(() => {
+  const autoSendPlan = useMemo(() => {
+    const buckets = distribute(availableLeadIds.slice(0, quantity), [...selectedIds]);
+    return [...buckets].flatMap(([id, leadIds]) => {
+      const autoSend = autoSendById.get(id);
+      if (!autoSend || leadIds.length === 0) return [];
+      const name = cadences.find((c) => c.id === id)?.name ?? 'Cadência';
+      return [{ id, name, autoSend, count: leadIds.length }];
+    });
+  }, [availableLeadIds, quantity, selectedIds, autoSendById, cadences]);
+
+  const startLeads = useCallback((options?: { confirmAutoSend?: boolean }) => {
     if (selectedIds.size === 0 || availableLeadIds.length === 0) return;
+    // Sem a classificação, o servidor recusaria só uma parte do lote.
+    if (autoSendStatus !== 'ok') return;
+
+    // Confere o teto antes de inscrever qualquer um, para não deixar pela metade.
+    const overLimit = autoSendPlan.find((item) => item.count > MAX_AUTO_SEND_BATCH);
+    if (overLimit) {
+      toast.error(`${overLimit.name}: ${autoSendLimitMessage(overLimit.count)}`);
+      return;
+    }
 
     setIsStarting(true);
-    const leadsToEnroll = availableLeadIds.slice(0, quantity);
-    const cadenceIds = [...selectedIds];
+    const buckets = distribute(availableLeadIds.slice(0, quantity), [...selectedIds]);
 
     // Distribute leads across cadences (Meetime style — each lead in ONE cadence)
     startTransition(async () => {
       let totalEnrolled = 0;
       let totalErrors = 0;
       const cadenceNames: string[] = [];
-
-      // Round-robin distribution: lead 0 → cadence 0, lead 1 → cadence 1, etc.
-      const buckets = new Map<string, string[]>();
-      for (const cId of cadenceIds) {
-        buckets.set(cId, []);
-      }
-      for (let i = 0; i < leadsToEnroll.length; i++) {
-        const cadenceId = cadenceIds[i % cadenceIds.length]!;
-        buckets.get(cadenceId)!.push(leadsToEnroll[i]!);
-      }
+      const refused: string[] = [];
 
       for (const [cadenceId, leadIds] of buckets) {
         if (leadIds.length === 0) continue;
-        const result = await enrollLeads(cadenceId, leadIds);
+        const confirm = options?.confirmAutoSend === true && autoSendById.has(cadenceId);
+        const result = confirm
+          ? await enrollLeads(cadenceId, leadIds, 'active', { confirmAutoSend: true })
+          : await enrollLeads(cadenceId, leadIds);
         if (result.success) {
           totalEnrolled += result.data.enrolled;
           totalErrors += result.data.errors.length;
@@ -196,9 +252,12 @@ export function useStartNewLeads(open: boolean): UseStartNewLeadsReturn {
             if (cad) cadenceNames.push(cad.name);
           }
         } else {
-          totalErrors += leadIds.length;
+          const name = cadences.find((c) => c.id === cadenceId)?.name ?? 'Cadência';
+          refused.push(`${name}: ${leadIds.length} lead(s) não inscrito(s). ${result.error}`);
         }
       }
+
+      for (const message of refused) toast.error(message);
 
       if (totalEnrolled > 0) {
         const first = cadenceNames[0] ?? '';
@@ -207,14 +266,23 @@ export function useStartNewLeads(open: boolean): UseStartNewLeadsReturn {
         if (totalErrors > 0) {
           toast.warning(`${totalErrors} erro(s) ao inscrever`);
         }
-      } else {
+      } else if (refused.length === 0) {
         toast.error('Erro ao inscrever leads nas cadências');
       }
 
       setIsStarting(false);
       router.refresh();
     });
-  }, [selectedIds, availableLeadIds, quantity, cadences, router]);
+  }, [
+    selectedIds,
+    availableLeadIds,
+    quantity,
+    cadences,
+    router,
+    autoSendPlan,
+    autoSendById,
+    autoSendStatus,
+  ]);
 
   return {
     cadences,
@@ -229,6 +297,9 @@ export function useStartNewLeads(open: boolean): UseStartNewLeadsReturn {
     toggleCanal,
     quantity,
     setQuantity,
+    autoSendPlan,
+    autoSendStatus,
+    retryAutoSend,
     startLeads,
     isStarting,
     todayActivities,

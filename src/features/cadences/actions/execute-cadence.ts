@@ -20,12 +20,11 @@ import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
 
 import { markLeadLostOnCadenceEnd } from '../services/cadence-end-loss.service';
 import {
-  MIXED_AUTO_EMAIL_FLAG,
   isMixedAutoEmailCadence,
   mailboxAtDailyCap,
   mailboxDailyCap,
-  mixedAutoEmailScopeFromFlag,
   orgAllowsMixedAutoEmail,
+  readMixedAutoEmailScope,
   startOfBrtDay,
 } from '../services/mixed-auto-email.service';
 import {
@@ -316,11 +315,7 @@ async function executeStepsCore(supabase: SupabaseClient): Promise<ActionResult<
 
   // Cadência standard (mista): o e-mail automático só entra com a flag da org.
   // Com a flag desligada, este bloco não busca nada e o motor fica idêntico.
-  const { data: mixedFlag, error: mixedFlagErr } = (await from(supabase, 'app_flags')
-    .select('enabled, allow_org_ids, allow_user_ids')
-    .eq('key', MIXED_AUTO_EMAIL_FLAG)
-    .maybeSingle()) as { data: { enabled: boolean; allow_org_ids?: string[] | null; allow_user_ids?: string[] | null } | null; error: { message: string } | null };
-  const mixedScope = mixedAutoEmailScopeFromFlag(mixedFlagErr ? null : mixedFlag);
+  const { scope: mixedScope } = await readMixedAutoEmailScope(supabase);
 
   let mixedCandidates: EnrollmentWithLead[] = [];
   if (mixedScope.kind !== 'none') {

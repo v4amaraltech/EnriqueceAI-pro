@@ -1,6 +1,9 @@
 import { entraNaFilaHumana } from '@/features/activities/utils/fila-humana';
 import { effectiveDailyCap } from './daily-cap';
 import type { FlagRow } from '@/features/contact-engine/services/flag-scope.service';
+import { from } from '@/lib/supabase/from';
+
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const MIXED_AUTO_EMAIL_FLAG = 'cadence_mixed_auto_email_v1';
 
@@ -30,6 +33,20 @@ export function mixedAutoEmailScopeFromFlag(row: FlagRow | null | undefined): Mi
     : [];
   if (orgIds.length === 0) return { kind: 'none' };
   return { kind: 'orgs', orgIds };
+}
+
+/** Escopo atual da flag no banco (o cliente precisa enxergar `app_flags`). Erro = escopo `none`. */
+export async function readMixedAutoEmailScope(
+  db: SupabaseClient,
+): Promise<{ scope: MixedAutoEmailScope; error: string | null }> {
+  const { data, error } = (await from(db, 'app_flags')
+    .select('enabled, allow_org_ids, allow_user_ids')
+    .eq('key', MIXED_AUTO_EMAIL_FLAG)
+    .maybeSingle()) as { data: FlagRow | null; error: { message: string } | null };
+  return {
+    scope: mixedAutoEmailScopeFromFlag(error ? null : data),
+    error: error?.message ?? null,
+  };
 }
 
 export function orgAllowsMixedAutoEmail(scope: MixedAutoEmailScope, orgId: string | null | undefined): boolean {

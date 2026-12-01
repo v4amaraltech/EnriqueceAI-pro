@@ -13,7 +13,13 @@ import { SKIP_NOTE_MAX, SWITCH_REASON_VALUES } from '@/features/activities/const
 import { logLeadEvent, logLeadEventBulk } from '@/features/leads/actions/log-lead-event';
 
 import { createCadenceSchema, createCadenceStepSchema, updateCadenceSchema } from '../cadence.schemas';
+import { type AutoSendCadence, loadAutoSend } from '../services/auto-send';
 import type { CadenceRow, CadenceStepRow } from '../types';
+import {
+  AUTO_SEND_NOT_CONFIRMED,
+  MAX_AUTO_SEND_BATCH,
+  autoSendLimitMessage,
+} from '../utils/auto-send';
 import { skippedEnrollError } from '../utils/enroll-skip-format';
 
 export async function createCadence(
@@ -323,23 +329,70 @@ function runsInParallel(cadence: { type?: string | null; executor?: string | nul
 
 const ENROLL_CONFLICT_CHUNK = 200;
 
+export interface AutoSendOptions {
+  /** Obrigatório em cadência que envia sozinha: a pessoa viu o que sai e confirmou. */
+  confirmAutoSend?: boolean;
+}
+
+/**
+ * Trava de cadência com envio automático. Roda antes de qualquer escrita; devolve o motivo
+ * da recusa, ou null para seguir.
+ */
+async function refuseAutoSend(
+  supabase: Parameters<typeof loadAutoSend>[0],
+  orgId: string,
+  cadence: AutoSendCadence,
+  leadIds: string[],
+  confirmed: boolean,
+): Promise<{ success: false; error: string; code: string } | null> {
+  const { byId, error } = await loadAutoSend(supabase, orgId, [cadence]);
+  if (error) {
+    console.error('[enrollLeads] Failed to check auto send:', error);
+    return {
+      success: false,
+      error: 'Não foi possível conferir se a cadência envia sozinha. Tente de novo.',
+      code: 'AUTO_SEND_CHECK_FAILED',
+    };
+  }
+  if (!byId.has(cadence.id)) return null;
+  const count = new Set(leadIds).size;
+  if (count > MAX_AUTO_SEND_BATCH) {
+    return { success: false, error: autoSendLimitMessage(count), code: 'AUTO_SEND_LIMIT' };
+  }
+  if (!confirmed) {
+    return { success: false, error: AUTO_SEND_NOT_CONFIRMED, code: 'AUTO_SEND_NOT_CONFIRMED' };
+  }
+  return null;
+}
+
 export async function enrollLeads(
   cadenceId: string,
   leadIds: string[],
   initialStatus: 'active' | 'paused' = 'active',
+  options: AutoSendOptions & {
+    /** Início agendado: a inscrição nasce pausada com a data e o motor a ativa a partir dela. */
+    scheduledStartAt?: string;
+  } = {},
 ): Promise<ActionResult<{ enrolled: number; errors: string[] }>> {
-  return enrollLeadsInternal(cadenceId, leadIds, initialStatus, false);
+  return enrollLeadsInternal(cadenceId, leadIds, initialStatus, {
+    confirmAutoSend: options?.confirmAutoSend === true,
+    scheduledStartAt: options?.scheduledStartAt,
+  });
 }
 
 /**
- * `skipConflictCheck` só é usado pelo "Trocar cadência", que já encerrou todas
- * as inscrições abertas do lead antes de inscrever.
+ * `fromSwitch` só é usado pelo "Trocar cadência", que já encerrou todas as inscrições
+ * abertas do lead (sem conflito a checar) e já passou pela trava de envio automático.
  */
 async function enrollLeadsInternal(
   cadenceId: string,
   leadIds: string[],
   initialStatus: 'active' | 'paused',
-  skipConflictCheck: boolean,
+  {
+    confirmAutoSend = false,
+    fromSwitch = false,
+    scheduledStartAt,
+  }: { confirmAutoSend?: boolean; fromSwitch?: boolean; scheduledStartAt?: string },
 ): Promise<ActionResult<{ enrolled: number; errors: string[] }>> {
   const auth = await getAuthOrgIdResult();
   if (!auth.success) return auth;
@@ -363,6 +416,11 @@ async function enrollLeadsInternal(
     return { success: false, error: 'Cadência precisa estar ativa para inscrever leads' };
   }
 
+  if (!fromSwitch) {
+    const refusal = await refuseAutoSend(supabase, orgId, cadence, leadIds, confirmAutoSend);
+    if (refusal) return refusal;
+  }
+
   let enrolled = 0;
   const errors: string[] = [];
 
@@ -376,7 +434,7 @@ async function enrollLeadsInternal(
   // Lead já aberto em OUTRA cadência (active/paused) não entra numa segunda,
   // salvo se uma das duas roda em paralelo por desenho (auto_email / bdr_ai).
   const blockedBy = new Map<string, string>();
-  if (!skipConflictCheck && !runsInParallel(cadence)) {
+  if (!fromSwitch && !runsInParallel(cadence)) {
     const ids = leadIds.filter((id) => ownLeadIds.has(id));
     for (let i = 0; i < ids.length; i += ENROLL_CONFLICT_CHUNK) {
       const { data: open, error: openErr } = (await from(supabase, 'cadence_enrollments')
@@ -431,8 +489,12 @@ async function enrollLeadsInternal(
         lead_id: leadId,
         org_id: orgId,
         current_step: 1,
-        status: initialStatus,
         enrolled_by: userId,
+        // Data e pausa no mesmo INSERT: não existe momento ativo antes da data. Gravar
+        // `next_step_due` depois não serve (o gatilho o recalcula ao ativar).
+        ...(scheduledStartAt
+          ? { status: 'paused', scheduled_start_at: scheduledStartAt }
+          : { status: initialStatus }),
       } as Record<string, unknown>);
 
     if (error) {
@@ -476,7 +538,7 @@ const switchOptionsSchema = z.object({
 export async function switchLeadsCadence(
   targetCadenceId: string,
   leadIds: string[],
-  options: SwitchCadenceOptions = {},
+  options: SwitchCadenceOptions & AutoSendOptions = {},
 ): Promise<ActionResult<{ enrolled: number; errors: string[] }>> {
   const parsedOptions = switchOptionsSchema.safeParse(options);
   if (!parsedOptions.success) {
@@ -489,12 +551,19 @@ export async function switchLeadsCadence(
 
   // Verify target cadence is active
   const { data: cadence } = (await from(supabase, 'cadences')
-    .select('id, status, name, sdr_switch_allowed')
+    .select('id, status, name, sdr_switch_allowed, type, executor')
     .eq('id', targetCadenceId)
     .eq('org_id', orgId)
     .is('deleted_at', null)
     .single()) as {
-    data: { id: string; status: string; name: string; sdr_switch_allowed: boolean | null } | null;
+    data: {
+      id: string;
+      status: string;
+      name: string;
+      sdr_switch_allowed: boolean | null;
+      type?: string | null;
+      executor?: string | null;
+    } | null;
   };
 
   if (!cadence) return { success: false, error: 'Cadência não encontrada' };
@@ -509,6 +578,16 @@ export async function switchLeadsCadence(
       code: 'FORBIDDEN',
     };
   }
+
+  // Antes de encerrar a cadência atual: recusar depois deixaria o lead sem nenhuma.
+  const refusal = await refuseAutoSend(
+    supabase,
+    orgId,
+    cadence,
+    leadIds,
+    options?.confirmAutoSend === true,
+  );
+  if (refusal) return refusal;
 
   const reason = parsedOptions.data.reason ?? null;
   const note = parsedOptions.data.note || null;
@@ -548,5 +627,5 @@ export async function switchLeadsCadence(
   }
 
   // Now enroll in the target cadence
-  return enrollLeadsInternal(targetCadenceId, leadIds, 'active', true);
+  return enrollLeadsInternal(targetCadenceId, leadIds, 'active', { fromSwitch: true });
 }
