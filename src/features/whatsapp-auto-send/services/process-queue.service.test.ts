@@ -34,6 +34,7 @@ vi.mock('@/features/cadences/services/cadence-end-loss.service', () => ({
 }));
 
 import { createNotification, createNotificationsForOrgMembers } from '@/features/notifications/services/notification.service';
+import { AIService } from '@/features/ai/services/ai.service';
 import { EvolutionWhatsAppService } from '@/features/integrations/services/whatsapp-evolution.service';
 
 import { processSender, tripBrake, type InstanceRow } from './process-queue.service';
@@ -83,6 +84,7 @@ interface Scenario {
   otherReasons?: string[];
   deleteFails?: boolean;
   pauseEnrollmentFails?: boolean;
+  aiPersonalization?: boolean;
 }
 
 function scenario(s: Scenario = {}) {
@@ -100,6 +102,7 @@ function scenario(s: Scenario = {}) {
     otherReasons = [],
     deleteFails = false,
     pauseEnrollmentFails = false,
+    aiPersonalization = false,
   } = s;
 
   return createFakeSupabase((q: RecordedQuery) => {
@@ -148,7 +151,7 @@ function scenario(s: Scenario = {}) {
           ab_enabled: false,
           ab_distribution: 50,
           ab_winner_variant: null,
-          ai_personalization: false,
+          ai_personalization: aiPersonalization,
         },
       };
     }
@@ -414,6 +417,20 @@ describe('bloqueio de contato no envio', () => {
     vi.mocked(createNotification).mockClear();
     await run({ ...third, otherReasons: ['hold_check_failed:5'] });
     expect(createNotification).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['bloqueado', [{ tipo: 'total' }]],
+    ['erro de leitura', 'erro' as const],
+  ])('%s: não monta o template nem chama a IA', async (_caso, holds) => {
+    const { fake } = await run({ holds, aiPersonalization: true });
+    expect(AIService.personalizeMessage).not.toHaveBeenCalled();
+    expect(fake.queries.some((q) => q.table === 'message_templates')).toBe(false);
+  });
+
+  it('sem bloqueio a IA é chamada (garante que o teste acima enxerga a geração)', async () => {
+    await run({ aiPersonalization: true });
+    expect(AIService.personalizeMessage).toHaveBeenCalledTimes(1);
   });
 
   it('pausa que falha: não envia e o item vai para o fim da fila', async () => {

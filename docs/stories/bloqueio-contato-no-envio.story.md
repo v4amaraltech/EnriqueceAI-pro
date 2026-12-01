@@ -14,7 +14,7 @@
 - Bloqueado: a inscrição ativa é pausada (sem data de retomada), com evento na timeline. Na fila do WhatsApp o item é apagado, para o passo ser checado de novo se a cadência for retomada.
 - Erro, WhatsApp: item volta a `pending` sem gastar tentativa e vai para o fim da fila do número (`created_at` = agora), com a contagem no motivo (`hold_check_failed:N`). Na 3ª falha, SDR e gestores são avisados (um aviso por número).
 - E-mail é comparado sem diferenciar maiúsculas em `leads.email`, `leads.emails` e `lead_contacts.emails` dos contatos bloqueados. O custo cresce com o número de bloqueios da org (2 consultas a cada 100).
-- No motor de e-mail a checagem acontece antes de montar o template e chamar a IA.
+- No motor de e-mail e na fila do WhatsApp a checagem acontece antes de montar o template e chamar a IA.
 - Erro, e-mail: nada é gravado; a inscrição segue vencida.
 
 ## Fora do escopo (continuam sem esta checagem)

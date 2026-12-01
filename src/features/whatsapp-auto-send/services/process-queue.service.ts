@@ -379,12 +379,6 @@ async function sendItem(
     return 'failed';
   }
 
-  const message = await buildMessage(supabase, item, step, lead);
-  if (!message) {
-    await setItem({ status: 'failed', reason: 'empty_message' });
-    return 'failed';
-  }
-
   // Bloqueio de contato, lido agora (o item pode ter esperado horas na fila).
   const block = await checkSendBlock(supabase, {
     orgId: item.org_id,
@@ -400,6 +394,12 @@ async function sendItem(
     return 'not_sent';
   }
   if (block.status === 'blocked') return cancelBlocked(supabase, now, item, block.tipo);
+
+  const message = await buildMessage(supabase, item, step, lead);
+  if (!message) {
+    await setItem({ status: 'failed', reason: 'empty_message' });
+    return 'failed';
+  }
 
   const credit = await WhatsAppCreditService.checkAndDeductCredit(item.org_id, supabase);
   if (!credit.allowed) {
