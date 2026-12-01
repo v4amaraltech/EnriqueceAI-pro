@@ -5,6 +5,7 @@ import {
   Archive,
   BarChart3,
   Copy,
+  FlaskConical,
   Info,
   MoreHorizontal,
   Pause,
@@ -31,6 +32,7 @@ import {
 
 import type { CadenceRow, CadenceStatus } from '../types';
 import { PriorityIcon } from './PriorityIcon';
+import { TestModeBadge } from './TestModeBadge';
 
 const statusConfig: Record<CadenceStatus, { label: string; className: string }> = {
   draft: {
@@ -61,6 +63,8 @@ interface CadenceTableRowProps {
   onActivateDraft: (cadence: CadenceRow) => void;
   onDuplicate: (cadence: CadenceRow) => void;
   onDeleteRequest: (id: string) => void;
+  /** Ausente para quem não é gestor. */
+  onToggleTestMode?: (cadence: CadenceRow) => void;
 }
 
 export function CadenceTableRow({
@@ -73,6 +77,7 @@ export function CadenceTableRow({
   onActivateDraft,
   onDuplicate,
   onDeleteRequest,
+  onToggleTestMode,
 }: CadenceTableRowProps) {
   const router = useRouter();
   const config = statusConfig[cadence.status];
@@ -108,13 +113,16 @@ export function CadenceTableRow({
 
       {/* Name + Description */}
       <div className="min-w-0 flex-1">
-        <button
-          type="button"
-          onClick={() => router.push(`/cadences/${cadence.id}`)}
-          className="block w-full truncate text-left text-sm font-medium text-[var(--foreground)] hover:text-[var(--primary)] hover:underline"
-        >
-          {cadence.name}
-        </button>
+        <div className="flex min-w-0 items-center gap-2">
+          {cadence.test_mode && <TestModeBadge />}
+          <button
+            type="button"
+            onClick={() => router.push(`/cadences/${cadence.id}`)}
+            className="block w-full truncate text-left text-sm font-medium text-[var(--foreground)] hover:text-[var(--primary)] hover:underline"
+          >
+            {cadence.name}
+          </button>
+        </div>
         {cadence.description && (
           <p className="truncate text-xs text-muted-foreground mt-0.5">
             {cadence.description}
@@ -194,6 +202,12 @@ export function CadenceTableRow({
               <DropdownMenuItem onClick={() => onArchive(cadence)}>
                 <Archive className="mr-2 h-4 w-4" />
                 Arquivar
+              </DropdownMenuItem>
+            )}
+            {onToggleTestMode && cadence.status !== 'archived' && (
+              <DropdownMenuItem onClick={() => onToggleTestMode(cadence)}>
+                <FlaskConical className="mr-2 h-4 w-4" />
+                {cadence.test_mode ? 'Desligar modo teste' : 'Ligar modo teste'}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={() => onDuplicate(cadence)}>

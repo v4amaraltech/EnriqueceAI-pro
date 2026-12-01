@@ -43,6 +43,11 @@ vi.mock('@/features/cadences/services/auto-send', () => ({
   loadCadenceAutoSend: (...args: unknown[]) => mockLoadCadenceAutoSend(...args),
 }));
 
+const mockRefuseTestCadence = vi.fn();
+vi.mock('@/features/cadences/services/test-mode', () => ({
+  refuseTestCadence: (...args: unknown[]) => mockRefuseTestCadence(...args),
+}));
+
 import { revalidatePath } from 'next/cache';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { createLead } from './create-lead';
@@ -136,6 +141,7 @@ describe('createLead', () => {
     resetMocks();
     mockCreateNotifications.mockClear();
     mockEnrollLeads.mockClear();
+    mockRefuseTestCadence.mockReset().mockResolvedValue(null);
     mockLoadCadenceAutoSend.mockReset().mockResolvedValue({ autoSend: null, error: null });
     mockEnrollLeads.mockResolvedValue({ success: true, data: { enrolled: 1, errors: [] } });
     mockEnrichLeadAction.mockResolvedValue({ success: true, data: undefined });
@@ -210,6 +216,24 @@ describe('createLead', () => {
         confirmAutoSend: true,
       });
     });
+  });
+
+  it('cadência de teste e quem não é gestor: recusa antes de criar o lead', async () => {
+    mockRefuseTestCadence.mockResolvedValue({ success: false, error: 'Só o gestor.', code: 'FORBIDDEN' });
+    mockFrom.mockImplementation(() => {
+      const call = mockFrom.mock.calls.length;
+      if (call === 1) return makeOrgMemberChain('org-1');
+      if (call === 2) return makeSubscriptionChain(null);
+      if (call === 3) return makeAssigneeChain(true);
+      if (call === 4) return makeDuplicateCheckChain(null);
+      return makePhoneCheckChain();
+    });
+    mockFrom.mockClear();
+    const result = await createLead({ ...validInput, cadence_id: CADENCE_UUID });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error).toBe('Só o gestor. O lead não foi criado.');
+    expect(mockFrom).toHaveBeenCalledTimes(5);
+    expect(mockEnrollLeads).not.toHaveBeenCalled();
   });
 
   it('should enroll in cadence with immediate mode', async () => {

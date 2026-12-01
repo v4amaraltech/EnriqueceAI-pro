@@ -41,7 +41,9 @@ import { TooltipProvider } from '@/shared/components/ui/tooltip';
 
 import type { AutoEmailCadenceMetrics } from '../cadences.contract';
 import type { CadenceTabCounts } from '../actions/fetch-cadences';
-import { activateCadence, deleteCadence, duplicateCadence, updateCadence } from '../actions/manage-cadences';
+import { deleteCadence, duplicateCadence, updateCadence } from '../actions/manage-cadences';
+import { useActivateCadence } from '../hooks/useActivateCadence';
+import { useToggleTestMode } from '../hooks/useToggleTestMode';
 import type { CadenceRow, CadenceType } from '../types';
 import { AutoEmailTable } from './AutoEmailTable';
 import { CadenceTableRow } from './CadenceTableRow';
@@ -57,15 +59,19 @@ interface CadenceListViewProps {
   avatarMap?: Record<string, string>;
   members?: { userId: string; name: string }[];
   enrollmentCounts?: Record<string, number>;
+  /** Só o gestor liga/desliga o modo teste. */
+  isManager?: boolean;
 }
 
 const ALL_VALUE = '__all__';
 
-export function CadenceListView({ cadences, total, page, perPage, tabCounts, metrics, userMap = {}, avatarMap = {}, members, enrollmentCounts = {} }: CadenceListViewProps) {
+export function CadenceListView({ cadences, total, page, perPage, tabCounts, metrics, userMap = {}, avatarMap = {}, members, enrollmentCounts = {}, isManager = false }: CadenceListViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const { activate, dialog: activateDialog } = useActivateCadence();
+  const testMode = useToggleTestMode();
 
   const activeTab = (searchParams.get('type') ?? 'standard') as CadenceType;
   const [pendingTab, setPendingTab] = useState<CadenceType | null>(null);
@@ -190,7 +196,7 @@ export function CadenceListView({ cadences, total, page, perPage, tabCounts, met
 
   function handleActivateDraft(cadence: CadenceRow) {
     startTransition(async () => {
-      const result = await activateCadence(cadence.id);
+      const result = await activate(cadence.id);
       if (result.success) {
         toast.success('Cadência ativada');
         router.refresh();
@@ -399,6 +405,7 @@ export function CadenceListView({ cadences, total, page, perPage, tabCounts, met
           userMap={userMap}
           avatarMap={avatarMap}
           onDeleteRequest={(id) => setDeleteId(id)}
+          onToggleTestMode={isManager ? testMode.toggle : undefined}
         />
       ) : (
         <TooltipProvider>
@@ -437,6 +444,7 @@ export function CadenceListView({ cadences, total, page, perPage, tabCounts, met
                 onActivateDraft={handleActivateDraft}
                 onDuplicate={handleDuplicate}
                 onDeleteRequest={setDeleteId}
+                onToggleTestMode={isManager ? testMode.toggle : undefined}
               />
             ))}
           </div>
@@ -501,6 +509,8 @@ export function CadenceListView({ cadences, total, page, perPage, tabCounts, met
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {activateDialog}
+      {testMode.dialog}
     </div>
   );
 }

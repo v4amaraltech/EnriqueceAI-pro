@@ -7,6 +7,7 @@ import {
   Archive,
   BarChart3,
   Copy,
+  FlaskConical,
   ExternalLink,
   MoreHorizontal,
   Pause,
@@ -45,7 +46,9 @@ import {
 } from '@/shared/components/ui/tooltip';
 
 import type { AutoEmailCadenceMetrics } from '../cadences.contract';
-import { activateCadence, createCadence, updateCadence } from '../actions/manage-cadences';
+import { createCadence, updateCadence } from '../actions/manage-cadences';
+import { useActivateCadence } from '../hooks/useActivateCadence';
+import { TestModeBadge } from './TestModeBadge';
 import type { CadenceRow } from '../types';
 
 interface AutoEmailTableProps {
@@ -54,6 +57,8 @@ interface AutoEmailTableProps {
   userMap?: Record<string, string>;
   avatarMap?: Record<string, string>;
   onDeleteRequest: (id: string) => void;
+  /** Ausente para quem não é gestor. */
+  onToggleTestMode?: (cadence: CadenceRow) => void;
 }
 
 function CreatorAvatar({ userId, userMap, avatarMap }: { userId: string | null; userMap: Record<string, string>; avatarMap: Record<string, string> }) {
@@ -125,14 +130,15 @@ function MetricCell({ value, isPercent = false }: { value: number; isPercent?: b
   );
 }
 
-export function AutoEmailTable({ cadences, metrics, userMap = {}, avatarMap = {}, onDeleteRequest }: AutoEmailTableProps) {
+export function AutoEmailTable({ cadences, metrics, userMap = {}, avatarMap = {}, onDeleteRequest, onToggleTestMode }: AutoEmailTableProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const { activate, dialog: activateDialog } = useActivateCadence();
 
   function handleToggleStatus(cadence: CadenceRow) {
     startTransition(async () => {
       if (cadence.status === 'draft') {
-        const result = await activateCadence(cadence.id);
+        const result = await activate(cadence.id);
         if (result.success) {
           toast.success('Cadência ativada');
           router.refresh();
@@ -185,6 +191,7 @@ export function AutoEmailTable({ cadences, metrics, userMap = {}, avatarMap = {}
 
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--border)]">
+    {activateDialog}
     <Table>
       <TableHeader>
         <TableRow className="bg-[var(--muted)]/50">
@@ -228,6 +235,7 @@ export function AutoEmailTable({ cadences, metrics, userMap = {}, avatarMap = {}
 
               {/* Name */}
               <TableCell>
+                {cadence.test_mode && <TestModeBadge />}
                 <button
                   type="button"
                   className="max-w-[250px] truncate text-left font-medium hover:underline"
@@ -336,6 +344,12 @@ export function AutoEmailTable({ cadences, metrics, userMap = {}, avatarMap = {}
                       <DropdownMenuItem onClick={() => handleArchive(cadence)}>
                         <Archive className="mr-2 h-4 w-4" />
                         Arquivar
+                      </DropdownMenuItem>
+                    )}
+                    {onToggleTestMode && cadence.status !== 'archived' && (
+                      <DropdownMenuItem onClick={() => onToggleTestMode(cadence)}>
+                        <FlaskConical className="mr-2 h-4 w-4" />
+                        {cadence.test_mode ? 'Desligar modo teste' : 'Ligar modo teste'}
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuItem onClick={() => handleDuplicate(cadence)}>

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { handleQueryError } from '@/lib/actions/handle-error';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
+import { refuseTestCadence } from '@/features/cadences/services/test-mode';
 import { from } from '@/lib/supabase/from';
 
 import type { LossReasonRow } from '@/features/settings-prospecting/actions/loss-reasons-crud';
@@ -219,7 +220,7 @@ export async function scheduleNewProspection(
 ): Promise<ActionResult<void>> {
   const auth = await getAuthOrgIdResult();
   if (!auth.success) return auth;
-  const { orgId, userId, supabase } = auth.data;
+  const { orgId, userId, role, supabase } = auth.data;
 
   // Validate cadence is active and belongs to org
   const { data: cadence } = (await from(supabase, 'cadences')
@@ -236,6 +237,9 @@ export async function scheduleNewProspection(
   if (cadence.status !== 'active') {
     return { success: false, error: 'Cadência precisa estar ativa' };
   }
+
+  const refusal = await refuseTestCadence(supabase, orgId, cadence.id, role);
+  if (refusal) return refusal;
 
   // Complete any existing active/paused enrollment for this lead in this cadence
   await from(supabase, 'cadence_enrollments')

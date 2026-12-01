@@ -37,6 +37,8 @@ import { createNotification, createNotificationsForOrgMembers } from '@/features
 import { AIService } from '@/features/ai/services/ai.service';
 import { EvolutionWhatsAppService } from '@/features/integrations/services/whatsapp-evolution.service';
 
+import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
+
 import { processSender, tripBrake, type InstanceRow } from './process-queue.service';
 
 // Segunda-feira 10h BRT
@@ -85,6 +87,10 @@ interface Scenario {
   deleteFails?: boolean;
   pauseEnrollmentFails?: boolean;
   aiPersonalization?: boolean;
+  /** `test_mode` da cadência; `'erro'` = leitura falhou; `'sem-coluna'` = antes da migration. */
+  testMode?: boolean | 'erro' | 'sem-coluna';
+  /** Números das instâncias da org; `'erro'` = leitura falhou. */
+  teamPhones?: string[] | 'erro';
 }
 
 function scenario(s: Scenario = {}) {
@@ -103,9 +109,19 @@ function scenario(s: Scenario = {}) {
     deleteFails = false,
     pauseEnrollmentFails = false,
     aiPersonalization = false,
+    testMode = false,
+    teamPhones = [],
   } = s;
 
   return createFakeSupabase((q: RecordedQuery) => {
+    if (q.table === 'cadences') {
+      if (testMode === 'erro') return { error: { message: 'timeout', code: '57014' } };
+      if (testMode === 'sem-coluna') return { error: { message: 'column does not exist', code: '42703' } };
+      return { data: { test_mode: testMode } };
+    }
+    if (q.table === 'whatsapp_instances' && q.op === 'select') {
+      return teamPhones === 'erro' ? { error: { message: 'timeout' } } : { data: teamPhones.map((phone) => ({ phone })) };
+    }
     if (q.table === 'contact_holds') {
       return holds === 'erro' ? { error: { message: 'timeout' } } : { data: holds.map((h) => ({ lead_id: 'lead-1', ...h })) };
     }
@@ -445,5 +461,59 @@ describe('bloqueio de contato no envio', () => {
     const { fake, outcome } = await run({ holds: [{ tipo: 'total' }], deleteFails: true });
     expect(outcome).toBe('canceled');
     expect(queueUpdates(fake)).toContainEqual({ status: 'canceled', reason: 'contact_hold' });
+  });
+});
+
+describe('processSender: cadência em modo teste', () => {
+  const run = async (s: Scenario) => {
+    const fake = scenario({ aiPersonalization: true, ...s });
+    const outcome = await processSender(fake.client, NOW, { userId: SDR, orgId: ORG }, instance());
+    return { fake, outcome };
+  };
+  const wrote = (queries: RecordedQuery[], table: string, op: RecordedQuery['op']) =>
+    queries.filter((q) => q.table === table && q.op === op);
+
+  it.each([
+    ['sem instâncias na lista', []],
+    ['só outros números', ['5511900000001', '5521999998888']],
+  ])('número do lead fora da lista (%s) nunca recebe: pausa e registra o motivo', async (_caso, teamPhones) => {
+    const { fake, outcome } = await run({ testMode: true, teamPhones });
+    expect(outcome).toBe('canceled');
+    expect(send).not.toHaveBeenCalled();
+    expect(AIService.personalizeMessage).not.toHaveBeenCalled();
+    expect(wrote(fake.queries, 'interactions', 'insert')).toEqual([]);
+    expect(updatesOf(fake.queries, 'cadence_enrollments')).toEqual([{ status: 'paused', scheduled_start_at: null }]);
+    expect(wrote(fake.queries, 'whatsapp_send_queue', 'delete')).toHaveLength(1);
+    expect(vi.mocked(logLeadEvent).mock.calls[0]![1]).toMatchObject({
+      event: 'cadence_paused',
+      message: expect.stringContaining('modo teste'),
+      metadata: { reason: 'test_mode' },
+    });
+  });
+
+  it.each([
+    ['erro ao ler a cadência', { testMode: 'erro' as const }],
+    ['erro ao ler as instâncias', { testMode: true, teamPhones: 'erro' as const }],
+  ])('%s: não envia, não pausa e o item volta para a fila', async (_caso, s) => {
+    const { fake, outcome } = await run(s);
+    expect(outcome).toBe('not_sent');
+    expect(send).not.toHaveBeenCalled();
+    expect(updatesOf(fake.queries, 'cadence_enrollments')).toEqual([]);
+    expect(updatesOf(fake.queries, 'whatsapp_send_queue')).toContainEqual(
+      expect.objectContaining({ status: 'pending', reason: 'test_mode_check_failed' }),
+    );
+  });
+
+  it.each(['11999998888', '5511999998888', '551199998888'])(
+    'número da equipe (%s) recebe, com ou sem 55 e nono dígito',
+    async (phone) => {
+      const { outcome } = await run({ testMode: true, teamPhones: [phone] });
+      expect(outcome).toBe('sent');
+    },
+  );
+
+  it('antes da migration (coluna ausente): envia como sempre', async () => {
+    const { outcome } = await run({ testMode: 'sem-coluna' });
+    expect(outcome).toBe('sent');
   });
 });

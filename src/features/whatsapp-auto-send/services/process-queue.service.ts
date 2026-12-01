@@ -12,6 +12,7 @@ import { buildLeadContext } from '@/features/ai/utils/build-lead-context';
 import { markLeadLostOnCadenceEnd } from '@/features/cadences/services/cadence-end-loss.service';
 import { buildLeadTemplateVariables } from '@/features/cadences/utils/build-template-variables';
 import { renderTemplate } from '@/features/cadences/utils/render-template';
+import { checkTestSend } from '@/features/cadences/services/test-mode';
 import { checkSendBlock } from '@/features/contact-holds/services/send-block';
 import { WhatsAppCreditService } from '@/features/integrations/services/whatsapp-credit.service';
 import { EvolutionWhatsAppService } from '@/features/integrations/services/whatsapp-evolution.service';
@@ -395,6 +396,20 @@ async function sendItem(
   }
   if (block.status === 'blocked') return cancelBlocked(supabase, now, item, block.tipo);
 
+  // Modo teste: o mesmo número que vai para o envio logo abaixo.
+  const testSend = await checkTestSend(supabase, {
+    orgId: item.org_id,
+    cadenceId: item.cadence_id,
+    channel: 'whatsapp',
+    destination: phone.raw,
+  });
+  if (testSend.status === 'error') {
+    console.error(`[whatsapp-auto-send] item=${item.id} não deu para conferir o modo teste:`, testSend.error);
+    await deferItem(supabase, now, item, 'test_mode_check_failed');
+    return 'not_sent';
+  }
+  if (testSend.status === 'blocked') return cancelTestMode(supabase, now, item);
+
   const message = await buildMessage(supabase, item, step, lead);
   if (!message) {
     await setItem({ status: 'failed', reason: 'empty_message' });
@@ -655,27 +670,50 @@ async function skipStep(supabase: SupabaseClient, item: QueueItemRow, reason: 'm
   await advance(supabase, item);
 }
 
+/** Contato bloqueado. */
+function cancelBlocked(supabase: SupabaseClient, now: Date, item: QueueItemRow, tipo: string): Promise<SenderOutcome> {
+  return pauseAndDrop(supabase, now, item, {
+    reason: 'contact_hold',
+    message: `Cadência pausada — contato bloqueado (${tipo}). O WhatsApp automático não saiu.`,
+    metadata: { hold_type: tipo },
+  });
+}
+
+/** Cadência em modo teste e número fora da lista da equipe. */
+function cancelTestMode(supabase: SupabaseClient, now: Date, item: QueueItemRow): Promise<SenderOutcome> {
+  return pauseAndDrop(supabase, now, item, {
+    reason: 'test_mode',
+    message: 'Cadência pausada — modo teste: o número não é da equipe. O WhatsApp automático não saiu.',
+    metadata: {},
+  });
+}
+
 /**
- * Contato bloqueado: pausa a inscrição e tira o item da fila. Apagar (em vez de marcar) deixa o passo
- * voltar a ser enfileirado, e checado de novo, se alguém tirar o bloqueio e retomar a cadência.
+ * Pausa a inscrição e tira o item da fila. Apagar (em vez de marcar) deixa o passo voltar a ser
+ * enfileirado, e checado de novo, se alguém resolver o motivo e retomar a cadência.
  */
-async function cancelBlocked(supabase: SupabaseClient, now: Date, item: QueueItemRow, tipo: string): Promise<SenderOutcome> {
+async function pauseAndDrop(
+  supabase: SupabaseClient,
+  now: Date,
+  item: QueueItemRow,
+  why: { reason: 'contact_hold' | 'test_mode'; message: string; metadata: Record<string, unknown> },
+): Promise<SenderOutcome> {
   // `scheduled_start_at` nulo: pausa com data seria reativada sozinha pelo motor.
   const { error } = await from(supabase, 'cadence_enrollments')
     .update({ status: 'paused', scheduled_start_at: null } as Record<string, unknown>)
     .eq('id', item.enrollment_id)
     .eq('status', 'active');
   if (error) {
-    console.error(`[whatsapp-auto-send] item=${item.id} contato bloqueado, mas a pausa falhou:`, error.message);
-    await deferItem(supabase, now, item, 'contact_hold');
+    console.error(`[whatsapp-auto-send] item=${item.id} ${why.reason}, mas a pausa falhou:`, error.message);
+    await deferItem(supabase, now, item, why.reason);
     return 'not_sent';
   }
   const { error: deleteErr } = await from(supabase, 'whatsapp_send_queue' as never).delete().eq('id', item.id);
   if (deleteErr) {
-    // Não pode ficar em 'sending': viraria "confira se saiu" e tarefa manual para um contato bloqueado.
-    console.error(`[whatsapp-auto-send] item=${item.id} bloqueado, mas não foi apagado:`, deleteErr.message);
+    // Não pode ficar em 'sending': viraria "confira se saiu" e tarefa manual para quem não pode receber.
+    console.error(`[whatsapp-auto-send] item=${item.id} ${why.reason}, mas não foi apagado:`, deleteErr.message);
     await from(supabase, 'whatsapp_send_queue' as never)
-      .update({ status: 'canceled', reason: 'contact_hold' } as never)
+      .update({ status: 'canceled', reason: why.reason } as never)
       .eq('id', item.id);
   }
   await logLeadEvent(supabase, {
@@ -683,8 +721,14 @@ async function cancelBlocked(supabase: SupabaseClient, now: Date, item: QueueIte
     leadId: item.lead_id,
     userId: null,
     event: 'cadence_paused',
-    message: `Cadência pausada — contato bloqueado (${tipo}). O WhatsApp automático não saiu.`,
-    metadata: { reason: 'contact_hold', hold_type: tipo, cadence_id: item.cadence_id, enrollment_id: item.enrollment_id, auto: true },
+    message: why.message,
+    metadata: {
+      reason: why.reason,
+      ...why.metadata,
+      cadence_id: item.cadence_id,
+      enrollment_id: item.enrollment_id,
+      auto: true,
+    },
   });
   return 'canceled';
 }

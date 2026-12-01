@@ -26,7 +26,8 @@ import type { CadenceDetail, CadenceMetrics, CadenceStepWithTemplate, Enrollment
 import { ACTIVE_ENROLLMENTS_CODE } from '../types';
 import type { CadenceOrigin, CadencePriority, ChannelType, MessageTemplateRow } from '../types';
 import type { LossReasonOption } from '../actions/fetch-loss-reasons';
-import { activateCadence, updateCadence } from '../actions/manage-cadences';
+import { updateCadence } from '../actions/manage-cadences';
+import { useActivateCadence } from '../hooks/useActivateCadence';
 import { createCadence } from '../actions/manage-cadences';
 import { saveTimelineSteps, type TimelineStepInput } from '../actions/save-timeline-steps';
 import { updateStepContent } from '../actions/update-step-content';
@@ -108,6 +109,7 @@ function daysToStepInputs(days: DayData[]): TimelineStepInput[] {
 export function CadenceBuilder({ cadence, templates, metrics, enrollments = [], lossReasons = [] }: CadenceBuilderProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const { activate, dialog: activateDialog } = useActivateCadence();
   const [name, setName] = useState(cadence?.name ?? '');
   const [description, setDescription] = useState(cadence?.description ?? '');
   const [priority, setPriority] = useState<CadencePriority>(cadence?.priority ?? 'medium');
@@ -187,7 +189,7 @@ export function CadenceBuilder({ cadence, templates, metrics, enrollments = [], 
         }
         return;
       }
-      const result = await activateCadence(cadence.id);
+      const result = await activate(cadence.id);
       if (result.success) {
         toast.success('Cadência ativada');
         router.refresh();
@@ -240,6 +242,7 @@ export function CadenceBuilder({ cadence, templates, metrics, enrollments = [], 
   return (
     <div className="space-y-6">
       {/* Header */}
+      {activateDialog}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="sm" onClick={() => router.push('/cadences')}>
           <ArrowLeft className="mr-2 h-4 w-4" />

@@ -68,6 +68,8 @@ export interface CadenceRow {
   auto_loss_reason_id: string | null;
   /** SDR (não manager) pode mover leads para esta cadência via "Trocar cadência". */
   sdr_switch_allowed: boolean;
+  /** Ausente até a migration do modo teste ser aplicada. */
+  test_mode?: boolean;
   created_by: string | null;
   deleted_at: string | null;
   created_at: string;
