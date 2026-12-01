@@ -11,8 +11,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { getSdrPaceMetrics } from '../actions/get-sdr-pace-data';
 import type { SdrOption, SdrPaceData, SdrPaceMetrics } from '../types';
 import {
+  buildPerUnitKpi,
   buildRateKpi,
   buildVolumeKpi,
+  type PaceStatus,
   formatPerDay,
   monthPaceCalendar,
   type MonthPaceCalendar,
@@ -28,8 +30,8 @@ const HELP = {
   calls: 'Todas as ligações feitas pelo SDR no mês (discador e Callface), atendidas ou não.',
   callsConnected:
     'Ligações atendidas por uma pessoa com conversa de pelo menos 50 segundos. Caixa postal não conta.',
-  connectedToScheduled:
-    'Reuniões marcadas ÷ ligações conectadas: quanto o SDR aproveita cada conversa. Meta = meta de marcadas ÷ meta de conectadas.',
+  connectionsPerMeeting:
+    'Ligações conectadas ÷ reuniões marcadas: quantas conversas o SDR precisa, em média, para marcar 1 reunião. Quanto MENOR, melhor. Meta = meta de conectadas ÷ meta de marcadas.',
   connectedRate:
     'Ligações conectadas ÷ total de ligações. Meta = meta de conectadas ÷ meta de ligações.',
 };
@@ -82,6 +84,42 @@ function rateCard(
   };
 }
 
+const fmtPerUnit = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 1 });
+
+/** Rodapé de "quanto menor, melhor" — "abaixo da meta" aqui seria bom, então fala direto. */
+const PER_UNIT_FOOTER: Record<PaceStatus, string> = {
+  above: 'melhor que a meta',
+  'on-track': 'na meta',
+  attention: 'pior que a meta',
+  critical: 'pior que a meta',
+  neutral: '',
+};
+
+function perUnitCard(
+  label: string,
+  help: string,
+  connected: number,
+  scheduled: number,
+  connectedTarget: number,
+  scheduledTarget: number,
+): PaceKpiCardProps {
+  const kpi = buildPerUnitKpi(connected, scheduled, connectedTarget, scheduledTarget);
+  let footer: string;
+  if (kpi.target === null) footer = 'sem meta';
+  else if (kpi.actual === null) footer = connected > 0 ? 'nenhuma marcada' : 'sem conexões';
+  else footer = PER_UNIT_FOOTER[kpi.status];
+  return {
+    label,
+    help,
+    isRate: true,
+    rateFooter: footer,
+    value: kpi.actual !== null ? fmtPerUnit(kpi.actual) : '—',
+    target: kpi.target !== null ? fmtPerUnit(kpi.target) : undefined,
+    pct: kpi.pct,
+    status: kpi.status,
+  };
+}
+
 function buildCards(m: SdrPaceMetrics, cal: MonthPaceCalendar): PaceKpiCardProps[] {
   const { actual: a, target: t } = m;
   return [
@@ -90,13 +128,13 @@ function buildCards(m: SdrPaceMetrics, cal: MonthPaceCalendar): PaceKpiCardProps
     volumeCard('Reuniões Realizadas', HELP.meetingsHeld, a.meetingsHeld, t.meetingsHeld, cal),
     volumeCard('Total de Ligações', HELP.calls, a.calls, t.calls, cal),
     volumeCard('Ligações Conectadas', HELP.callsConnected, a.callsConnected, t.callsConnected, cal),
-    rateCard(
-      'Conectada p/ Marcada',
-      HELP.connectedToScheduled,
-      a.meetingsScheduled,
+    perUnitCard(
+      'Conexões p/ agendar 1 reunião',
+      HELP.connectionsPerMeeting,
       a.callsConnected,
-      t.meetingsScheduled,
+      a.meetingsScheduled,
       t.callsConnected,
+      t.meetingsScheduled,
     ),
     rateCard('% de Conectadas', HELP.connectedRate, a.callsConnected, a.calls, t.callsConnected, t.calls),
   ];

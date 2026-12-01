@@ -52,10 +52,10 @@ describe('SdrPaceSection', () => {
     expect(calls.getByText('/ 2.200')).toBeInTheDocument();
     expect(calls.getByText('1.366')).toBeInTheDocument();
 
-    const conv = card('Conectada p/ Marcada');
-    expect(conv.getByText('9%')).toBeInTheDocument();
-    expect(conv.getByText('/ 11%')).toBeInTheDocument();
-    expect(conv.getByText('abaixo da meta')).toBeInTheDocument();
+    const conv = card('Conexões p/ agendar 1 reunião');
+    expect(conv.getByText('11,5')).toBeInTheDocument();
+    expect(conv.getByText('/ 8,8')).toBeInTheDocument();
+    expect(conv.getByText('pior que a meta')).toBeInTheDocument();
 
     const rate = card('% de Conectadas');
     expect(rate.getByText('6%')).toBeInTheDocument();
