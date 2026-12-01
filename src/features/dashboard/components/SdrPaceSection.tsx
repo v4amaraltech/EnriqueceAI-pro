@@ -30,8 +30,8 @@ const HELP = {
   calls: 'Todas as ligações feitas pelo SDR no mês (discador e Callface), atendidas ou não.',
   callsConnected:
     'Ligações atendidas por uma pessoa com conversa de pelo menos 50 segundos. Caixa postal não conta.',
-  connectionsPerMeeting:
-    'Ligações conectadas ÷ reuniões marcadas: quantas conversas o SDR precisa, em média, para marcar 1 reunião. Quanto MENOR, melhor. Meta = meta de conectadas ÷ meta de marcadas.',
+  callsPerMeeting:
+    'Total de ligações ÷ reuniões marcadas no mês: quantas ligações (atendidas ou não) o SDR precisa, em média, para marcar 1 reunião. Quanto MENOR, melhor. Meta = meta de ligações ÷ meta de marcadas.',
   connectedRate:
     'Ligações conectadas ÷ total de ligações. Meta = meta de conectadas ÷ meta de ligações.',
 };
@@ -84,7 +84,7 @@ function rateCard(
   };
 }
 
-const fmtPerUnit = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 1 });
+const fmtPerUnit = (n: number) => fmtInt(n);
 
 /** Rodapé de "quanto menor, melhor" — "abaixo da meta" aqui seria bom, então fala direto. */
 const PER_UNIT_FOOTER: Record<PaceStatus, string> = {
@@ -98,15 +98,15 @@ const PER_UNIT_FOOTER: Record<PaceStatus, string> = {
 function perUnitCard(
   label: string,
   help: string,
-  connected: number,
+  calls: number,
   scheduled: number,
-  connectedTarget: number,
+  callsTarget: number,
   scheduledTarget: number,
 ): PaceKpiCardProps {
-  const kpi = buildPerUnitKpi(connected, scheduled, connectedTarget, scheduledTarget);
+  const kpi = buildPerUnitKpi(calls, scheduled, callsTarget, scheduledTarget);
   let footer: string;
   if (kpi.target === null) footer = 'sem meta';
-  else if (kpi.actual === null) footer = connected > 0 ? 'nenhuma marcada' : 'sem conexões';
+  else if (kpi.actual === null) footer = calls > 0 ? 'nenhuma marcada' : 'sem ligações';
   else footer = PER_UNIT_FOOTER[kpi.status];
   return {
     label,
@@ -129,11 +129,11 @@ function buildCards(m: SdrPaceMetrics, cal: MonthPaceCalendar): PaceKpiCardProps
     volumeCard('Total de Ligações', HELP.calls, a.calls, t.calls, cal),
     volumeCard('Ligações Conectadas', HELP.callsConnected, a.callsConnected, t.callsConnected, cal),
     perUnitCard(
-      'Conexões p/ agendar 1 reunião',
-      HELP.connectionsPerMeeting,
-      a.callsConnected,
+      'Ligações p/ agendar 1 reunião',
+      HELP.callsPerMeeting,
+      a.calls,
       a.meetingsScheduled,
-      t.callsConnected,
+      t.calls,
       t.meetingsScheduled,
     ),
     rateCard('% de Conectadas', HELP.connectedRate, a.callsConnected, a.calls, t.callsConnected, t.calls),
