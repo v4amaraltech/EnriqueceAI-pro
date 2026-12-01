@@ -69,7 +69,7 @@ Remover `EVOLUTION_MESSAGES_FORWARD_URL` dos secrets do Supabase. A Edge volta a
 
 ## O que esperar
 
-- O repasse não é reenviado: se o app estiver fora ou falhar, aquela mensagem não é capturada.
+- O repasse espera até 10 s e repete até 2 vezes (1 s e 3 s depois) em falta de resposta, erro de rede ou 5xx; em 4xx não repete. Se todas falharem, a mensagem não é capturada e o log da Edge mostra `message forward gave up`.
 - A mesma mensagem não duplica: a chave é `(org_id, provider, provider_message_id)`.
 - Grupo e status são ignorados.
 - Número que não é de lead: só o registro com horário, sem número, texto nem mídia (`no_lead`).

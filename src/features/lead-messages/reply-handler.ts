@@ -68,6 +68,24 @@ interface ReplyRow {
 
 type DbError = { message: string; code?: string } | null;
 
+/** Fila por lead (ou grupo de leads), na memória deste processo. */
+const running = new Map<string, Promise<void>>();
+
+/**
+ * A Edge repete a entrega quando o app demora, às vezes com a primeira ainda rodando. A
+ * repetição espera a sua vez e então roda: se a primeira terminou, não faz nada; se falhou,
+ * completa o que faltou. Não vale entre dois processos (ex.: durante uma publicação).
+ */
+async function oneAtATime(key: string, task: () => Promise<void>): Promise<void> {
+  const current = (running.get(key) ?? Promise.resolve()).catch(() => {}).then(task);
+  running.set(key, current);
+  try {
+    await current;
+  } finally {
+    if (running.get(key) === current) running.delete(key);
+  }
+}
+
 /** Só o passo e o código vão para o log: a mensagem do banco pode citar dado da conversa. */
 function check(error: unknown, step: string): void {
   if (!error) return;
@@ -95,11 +113,17 @@ export async function handleInboundReply(input: InboundReplyInput): Promise<void
   const occurred = occurredAt ? Date.parse(occurredAt) : Number.NaN;
   if (!messageId || !Number.isFinite(occurred) || now.getTime() - occurred > MAX_AGE_MS) return;
 
-  if (stored.kind === 'ambiguous') return notifyAmbiguous(input.db, orgId, stored.leadIds, now);
+  if (stored.kind === 'ambiguous') {
+    const group = [...stored.leadIds].sort().join(',');
+    return oneAtATime(`${orgId}:${group}`, () =>
+      notifyAmbiguous(input.db, orgId, stored.leadIds, now),
+    );
+  }
 
   if (stored.record === 'skipped') return;
   if (stored.record === 'failed') check({ code: 'record' }, 'gravar a mensagem');
-  await pauseAndNotify(input, stored.leadId, occurred, now);
+  const { leadId } = stored;
+  await oneAtATime(`${orgId}:${leadId}`, () => pauseAndNotify(input, leadId, occurred, now));
 }
 
 async function pauseAndNotify(

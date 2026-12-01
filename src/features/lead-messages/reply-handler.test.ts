@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readScopedFlagState } from '@/features/contact-engine/services/flag-scope.service';
 import {
@@ -289,6 +289,96 @@ describe('entrega simultânea da mesma mensagem', () => {
     await run(db);
     expect(enrollmentUpdates(db)).toEqual([]);
     expect(createNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('repetição com a primeira ainda rodando', () => {
+  const REPEAT: StoreResult = { kind: 'matched', leadId: 'lead-1', record: 'duplicate' };
+
+  /** Segura o primeiro aviso até o teste soltar (ou falhar). */
+  function holdFirstNotice() {
+    let release!: () => void;
+    let fail!: () => void;
+    vi.mocked(createNotification).mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          release = () => resolve(undefined as never);
+          fail = () => reject(new Error('boom'));
+        }),
+    );
+    return { release: () => release(), fail: () => fail() };
+  }
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('espera a primeira e não duplica evento nem aviso', async () => {
+    const notice = holdFirstNotice();
+    const db = database();
+    const first = run(db);
+    await settle();
+    const queries = db.queries.length;
+    let repeated = false;
+    const second = run(db, { stored: REPEAT }).then(() => (repeated = true));
+    await settle();
+    expect(repeated).toBe(false);
+    // A repetição ainda não consultou nada.
+    expect(db.queries).toHaveLength(queries);
+
+    notice.release();
+    await Promise.all([first, second]);
+    expect(events(db)).toHaveLength(1);
+    expect(createNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('a primeira falha: a repetição roda e completa o que faltou', async () => {
+    const notice = holdFirstNotice();
+    const db = database();
+    const first = expect(run(db)).rejects.toThrow('boom');
+    await settle();
+    const second = run(db, { stored: REPEAT });
+    notice.fail();
+    await first;
+    await expect(second).resolves.toBeUndefined();
+    expect(db.reply()!.metadata).toMatchObject({ reply_pause: { done: true } });
+    expect(events(db)).toHaveLength(1);
+    expect(createNotification).toHaveBeenCalledTimes(2);
+  });
+
+  it('as duas falham: cada uma devolve o seu erro, e a próxima ainda roda', async () => {
+    const db = database({ fail: 'leads:select' });
+    const results = await Promise.allSettled([run(db), run(db, { stored: REPEAT })]);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    db.state.fail = null;
+    await run(db, { stored: REPEAT });
+    expect(createNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('outro lead não espera', async () => {
+    const notice = holdFirstNotice();
+    const first = run(database());
+    await settle();
+    await run(database(), {
+      messageId: 'MSG-2',
+      stored: { kind: 'matched', leadId: 'lead-2', record: 'inserted' },
+    });
+    expect(createNotification).toHaveBeenCalledTimes(2);
+    notice.release();
+    await first;
+  });
+
+  it('número ambíguo: um aviso só aos gestores', async () => {
+    let sent = false;
+    vi.mocked(createNotificationsForOrgMembers).mockImplementation(async () => {
+      sent = true;
+      return undefined as never;
+    });
+    const fake = createFakeSupabase(() => ({ data: sent ? [{ id: 'n1' }] : [] }));
+    const stored: StoreResult = { kind: 'ambiguous', leadIds: ['lead-b', 'lead-a'] };
+    const db = { ...fake } as unknown as ReturnType<typeof database>;
+    await Promise.all([run(db, { stored }), run(db, { stored })]);
+    expect(createNotificationsForOrgMembers).toHaveBeenCalledTimes(1);
   });
 });
 
