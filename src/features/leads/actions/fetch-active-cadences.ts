@@ -1,6 +1,7 @@
 'use server';
 
 import { loadAutoSend } from '@/features/cadences/services/auto-send';
+import { loadTestCadences } from '@/features/cadences/services/test-mode';
 import type { CadenceAutoSend } from '@/features/cadences/utils/auto-send';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
@@ -53,9 +54,20 @@ export async function fetchActiveCadences(
     return { success: false, error: 'Erro ao buscar cadências' };
   }
 
-  if (!options.withAutoSend) return { success: true, data: data ?? [] };
+  // Cadência de teste não aparece para quem não é gestor.
+  let visible = data ?? [];
+  if (role !== 'manager' && visible.length > 0) {
+    const test = await loadTestCadences(supabase, orgId);
+    if (test.error) {
+      console.error('[fetchActiveCadences] Failed to check test mode:', test.error);
+      return { success: false, error: 'Erro ao buscar cadências' };
+    }
+    visible = visible.filter((c) => !test.ids.has(c.id));
+  }
 
-  const rows = (data ?? []) as Array<
+  if (!options.withAutoSend) return { success: true, data: visible };
+
+  const rows = visible as Array<
     ActiveCadence & { type?: string | null; executor?: string | null }
   >;
   const autoSend = await loadAutoSend(supabase, orgId, rows);

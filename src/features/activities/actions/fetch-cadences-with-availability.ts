@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 
+import { loadTestCadences } from '@/features/cadences/services/test-mode';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
@@ -132,6 +133,17 @@ export async function fetchCadencesWithAvailability(
         .eq('role', 'manager')) as { data: Array<{ user_id: string }> | null };
       const managerIds = new Set((managerRows ?? []).map((r) => r.user_id));
       cadences = filterCadencesForSdr(allCadences, userId, managerIds);
+    }
+
+    // Cadência em modo teste é só do gestor. Se não der para ler (coluna ausente não é erro),
+    // a lista vai inteira: esconder tudo pareceria "nenhuma cadência", e a inscrição segue
+    // travada no servidor.
+    if (!isManager && cadences && cadences.length > 0) {
+      const test = await loadTestCadences(supabase, orgId, cadences.map((c) => c.id));
+      if (test.error) {
+        console.error('[fetchCadencesWithAvailability] Failed to check test mode:', test.error);
+      }
+      cadences = cadences.filter((c) => !test.ids.has(c.id));
     }
 
     if (!cadences || cadences.length === 0) {

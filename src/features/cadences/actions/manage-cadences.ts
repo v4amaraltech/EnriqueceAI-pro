@@ -13,7 +13,8 @@ import { SKIP_NOTE_MAX, SWITCH_REASON_VALUES } from '@/features/activities/const
 import { logLeadEvent, logLeadEventBulk } from '@/features/leads/actions/log-lead-event';
 
 import { createCadenceSchema, createCadenceStepSchema, updateCadenceSchema } from '../cadence.schemas';
-import { type AutoSendCadence, loadAutoSend } from '../services/auto-send';
+import { type AutoSendCadence, loadAutoSend, loadCadenceAutoSend } from '../services/auto-send';
+import { TEST_MODE_CHECK_FAILED, loadTestCadences, refuseTestCadence } from '../services/test-mode';
 import type { CadenceRow, CadenceStepRow } from '../types';
 import {
   AUTO_SEND_NOT_CONFIRMED,
@@ -21,6 +22,7 @@ import {
   autoSendLimitMessage,
 } from '../utils/auto-send';
 import { skippedEnrollError } from '../utils/enroll-skip-format';
+import { TEST_MODE_QUESTION } from '../utils/test-mode';
 
 export async function createCadence(
   input: Record<string, unknown>,
@@ -123,10 +125,11 @@ export async function deleteCadence(
 
 export async function activateCadence(
   cadenceId: string,
+  options: { testMode?: boolean } = {},
 ): Promise<ActionResult<CadenceRow>> {
   const auth = await getAuthOrgIdResult();
   if (!auth.success) return auth;
-  const { orgId, supabase } = auth.data;
+  const { orgId, role, supabase } = auth.data;
 
   // Check minimum 2 steps
   const { count } = (await from(supabase, 'cadence_steps')
@@ -137,8 +140,30 @@ export async function activateCadence(
     return { success: false, error: 'Cadência precisa de no mínimo 2 passos para ser ativada' };
   }
 
+  // Gestor ativando cadência que envia sozinha responde se é teste. Antes da migration
+  // (coluna ausente) não há pergunta e a ativação é a de sempre.
+  const patch: Record<string, unknown> = { status: 'active' };
+  if (role === 'manager') {
+    const test = await loadTestCadences(supabase, orgId, [cadenceId]);
+    if (test.error) return { success: false, error: TEST_MODE_CHECK_FAILED };
+    // Já em teste: não pergunta nem aceita "não" por aqui. Desligar é só pelo menu, que
+    // confirma.
+    const asks = test.available && !test.ids.has(cadenceId);
+    if (asks && typeof options?.testMode === 'boolean') {
+      patch.test_mode = options.testMode;
+    } else if (asks) {
+      const sends = await loadCadenceAutoSend(supabase, orgId, cadenceId);
+      if (sends.error) {
+        return { success: false, error: 'Não foi possível conferir se a cadência envia sozinha. Tente de novo.' };
+      }
+      if (sends.autoSend) {
+        return { success: false, error: 'Diga se a cadência é de teste', code: TEST_MODE_QUESTION };
+      }
+    }
+  }
+
   const { data, error } = (await from(supabase, 'cadences')
-    .update({ status: 'active' } as Record<string, unknown>)
+    .update(patch)
     .eq('id', cadenceId)
     .eq('org_id', orgId)
     .is('deleted_at', null)
@@ -275,6 +300,8 @@ export async function duplicateCadence(
       origin: source.origin,
       auto_loss_after_days: source.auto_loss_after_days,
       auto_loss_reason_id: source.auto_loss_reason_id,
+      // Cópia de cadência de teste continua de teste.
+      ...(source.test_mode === true && { test_mode: true }),
       status: 'draft',
       total_steps: 0,
       created_by: userId,
@@ -396,7 +423,7 @@ async function enrollLeadsInternal(
 ): Promise<ActionResult<{ enrolled: number; errors: string[] }>> {
   const auth = await getAuthOrgIdResult();
   if (!auth.success) return auth;
-  const { orgId, userId, supabase } = auth.data;
+  const { orgId, userId, role, supabase } = auth.data;
 
   // Verify cadence is active
   const { data: cadence } = (await from(supabase, 'cadences')
@@ -417,7 +444,9 @@ async function enrollLeadsInternal(
   }
 
   if (!fromSwitch) {
-    const refusal = await refuseAutoSend(supabase, orgId, cadence, leadIds, confirmAutoSend);
+    const refusal =
+      (await refuseTestCadence(supabase, orgId, cadence.id, role)) ??
+      (await refuseAutoSend(supabase, orgId, cadence, leadIds, confirmAutoSend));
     if (refusal) return refusal;
   }
 
@@ -580,13 +609,9 @@ export async function switchLeadsCadence(
   }
 
   // Antes de encerrar a cadência atual: recusar depois deixaria o lead sem nenhuma.
-  const refusal = await refuseAutoSend(
-    supabase,
-    orgId,
-    cadence,
-    leadIds,
-    options?.confirmAutoSend === true,
-  );
+  const refusal =
+    (await refuseTestCadence(supabase, orgId, cadence.id, role)) ??
+    (await refuseAutoSend(supabase, orgId, cadence, leadIds, options?.confirmAutoSend === true));
   if (refusal) return refusal;
 
   const reason = parsedOptions.data.reason ?? null;

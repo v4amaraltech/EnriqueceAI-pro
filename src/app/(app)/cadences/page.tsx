@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { AlertTriangle } from 'lucide-react';
 
+import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { requireAuth } from '@/lib/auth/require-auth';
 
 import { EmptyState } from '@/shared/components/EmptyState';
@@ -32,10 +33,11 @@ export default async function CadencesPage({ searchParams }: CadencesPageProps) 
 
   const activeType = type || 'standard';
 
-  const [result, countsResult, membersResult] = await Promise.all([
+  const [result, countsResult, membersResult, authResult] = await Promise.all([
     fetchCadences({ status, search, type: activeType, priority, origin, created_by, sort_by, sort_dir, page }),
     fetchCadenceTabCounts(),
     fetchOrgMembersAuth(),
+    getAuthOrgIdResult(),
   ]);
 
   if (!result.success) {
@@ -78,6 +80,7 @@ export default async function CadencesPage({ searchParams }: CadencesPageProps) 
   return (
     <Suspense fallback={<Skeleton className="h-96 w-full" />}>
       <CadenceListView
+        isManager={authResult.success && authResult.data.role === 'manager'}
         cadences={result.data.data}
         total={result.data.total}
         page={result.data.page}

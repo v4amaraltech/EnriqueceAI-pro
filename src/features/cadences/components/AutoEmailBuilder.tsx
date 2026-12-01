@@ -27,7 +27,8 @@ import type { AutoEmailStep } from '../cadence.schemas';
 import { ACTIVE_ENROLLMENTS_CODE } from '../types';
 import type { CadenceOrigin, CadencePriority } from '../types';
 import type { LossReasonOption } from '../actions/fetch-loss-reasons';
-import { activateCadence, createCadence, updateCadence } from '../actions/manage-cadences';
+import { createCadence, updateCadence } from '../actions/manage-cadences';
+import { useActivateCadence } from '../hooks/useActivateCadence';
 import { saveAutoEmailSteps } from '../actions/save-auto-email-steps';
 import { updateStepContent } from '../actions/update-step-content';
 import { ActiveEnrollmentsConfirmDialog } from './ActiveEnrollmentsConfirmDialog';
@@ -75,6 +76,7 @@ function getDelayLabel(step: AutoEmailStep, isFirst: boolean): string {
 export function AutoEmailBuilder({ cadence, metrics, lossReasons = [] }: AutoEmailBuilderProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const { activate, dialog: activateDialog } = useActivateCadence();
   const [name, setName] = useState(cadence?.name ?? '');
   const [description, setDescription] = useState(cadence?.description ?? '');
   const [priority, setPriority] = useState<CadencePriority>(cadence?.priority ?? 'medium');
@@ -216,7 +218,7 @@ export function AutoEmailBuilder({ cadence, metrics, lossReasons = [] }: AutoEma
       return;
     }
     startTransition(async () => {
-      const result = await activateCadence(cadence.id);
+      const result = await activate(cadence.id);
       if (result.success) {
         toast.success('Cadência ativada');
         router.refresh();
@@ -229,6 +231,7 @@ export function AutoEmailBuilder({ cadence, metrics, lossReasons = [] }: AutoEma
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       {/* Header */}
+      {activateDialog}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="sm" onClick={() => router.push('/cadences?type=auto_email')}>
           <ArrowLeft className="mr-2 h-4 w-4" />

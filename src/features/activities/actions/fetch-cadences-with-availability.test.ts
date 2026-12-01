@@ -31,12 +31,14 @@ function builder(result: unknown) {
   return b;
 }
 
-function setup(role: 'sdr' | 'manager') {
+/** `testMode`: o que a 2ª leitura de `cadences` (modo teste) devolve. */
+function setup(role: 'sdr' | 'manager', testMode?: unknown) {
   vi.mocked(getAuthOrgIdResult).mockResolvedValue({
     success: true,
     data: { orgId: 'org-1', userId: role === 'sdr' ? SDR : MANAGER, role, supabase: {} as never },
   });
   let memberCall = 0;
+  let cadenceCall = 0;
   vi.mocked(from).mockImplementation(((_client: unknown, table: string) => {
     if (table === 'organization_members') {
       memberCall += 1;
@@ -45,7 +47,10 @@ function setup(role: 'sdr' | 'manager') {
         ? builder({ data: { role } })
         : builder({ data: [{ user_id: MANAGER }] });
     }
-    if (table === 'cadences') return builder({ data: CADENCES });
+    if (table === 'cadences') {
+      cadenceCall += 1;
+      return builder(cadenceCall > 1 && testMode ? testMode : { data: CADENCES });
+    }
     return builder({ data: [], count: 0 });
   }) as never);
 }
@@ -67,5 +72,34 @@ describe('fetchCadencesWithAvailability — cadências visíveis', () => {
     expect(res.success).toBe(true);
     if (!res.success) return;
     expect(res.data.cadences).toHaveLength(CADENCES.length);
+  });
+});
+
+describe('fetchCadencesWithAvailability — modo teste', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  const visible = async (role: 'sdr' | 'manager', testMode: unknown) => {
+    setup(role, testMode);
+    const res = await fetchCadencesWithAvailability();
+    return res.success ? res.data.cadences.map((c) => c.id).sort() : res.error;
+  };
+  const teamInTest = { data: CADENCES.map((c) => ({ id: c.id, test_mode: c.id === 'team' })) };
+
+  it('SDR não vê a cadência em teste', async () => {
+    expect(await visible('sdr', teamInTest)).toEqual(['legacy', 'own']);
+  });
+
+  it('gestor continua vendo', async () => {
+    expect(await visible('manager', teamInTest)).toHaveLength(CADENCES.length);
+  });
+
+  it.each([
+    ['coluna ausente', { data: null, error: { message: 'no column', code: '42703' } }],
+    ['outro erro de leitura', { data: null, error: { message: 'timeout', code: '57014' } }],
+  ])('%s: SDR vê a lista de sempre', async (_caso, result) => {
+    expect(await visible('sdr', result)).toEqual(['legacy', 'own', 'team']);
   });
 });

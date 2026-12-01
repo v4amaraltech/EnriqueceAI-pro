@@ -9,6 +9,7 @@ import { fetchLossReasonsForCadence } from '@/features/cadences/actions/fetch-lo
 import { fetchTemplates } from '@/features/templates/actions/fetch-templates';
 import { AutoEmailBuilder } from '@/features/cadences/components/AutoEmailBuilder';
 import { CadenceBuilder } from '@/features/cadences/components/CadenceBuilder';
+import { TestModeBadge } from '@/features/cadences/components/TestModeBadge';
 
 interface CadenceDetailPageProps {
   params: Promise<{ id: string }>;
@@ -38,17 +39,28 @@ export default async function CadenceDetailPage({ params, searchParams }: Cadenc
   const lossReasons = lossReasonsResult.success ? lossReasonsResult.data : [];
 
   // Route to appropriate builder based on cadence type
-  if (cadenceResult.data.type === 'auto_email') {
-    return <AutoEmailBuilder cadence={cadenceResult.data} metrics={metrics} lossReasons={lossReasons} />;
-  }
+  const builder =
+    cadenceResult.data.type === 'auto_email' ? (
+      <AutoEmailBuilder cadence={cadenceResult.data} metrics={metrics} lossReasons={lossReasons} />
+    ) : (
+      <CadenceBuilder
+        cadence={cadenceResult.data}
+        templates={templates}
+        metrics={metrics}
+        enrollments={enrollments}
+        lossReasons={lossReasons}
+      />
+    );
+
+  if (!cadenceResult.data.test_mode) return builder;
 
   return (
-    <CadenceBuilder
-      cadence={cadenceResult.data}
-      templates={templates}
-      metrics={metrics}
-      enrollments={enrollments}
-      lossReasons={lossReasons}
-    />
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 text-sm">
+        <TestModeBadge />
+        <span>Envio automático só para a equipe.</span>
+      </div>
+      {builder}
+    </div>
   );
 }

@@ -9,7 +9,7 @@ import { Button } from '@/shared/components/ui/button';
 
 import type { CadenceDetail, CadenceStepWithTemplate } from '../cadences.contract';
 import type { ChannelType } from '../types';
-import { activateCadence } from '../actions/manage-cadences';
+import { useActivateCadence } from '../hooks/useActivateCadence';
 import { saveTimelineSteps, type TimelineStepInput } from '../actions/save-timeline-steps';
 import { ActivityTypeSidebar, channelConfig } from './ActivityTypeSidebar';
 import { CadenceTimeline, type DayData } from './CadenceTimeline';
@@ -72,6 +72,7 @@ function daysToStepInputs(days: DayData[]): TimelineStepInput[] {
 export function TimelineBuilder({ cadence }: TimelineBuilderProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const { activate, dialog: activateDialog } = useActivateCadence();
   const [days, setDays] = useState<DayData[]>(() => stepsTodays(cadence.steps));
 
   const totalSteps = days.reduce((sum, d) => sum + d.steps.length, 0);
@@ -98,7 +99,7 @@ export function TimelineBuilder({ cadence }: TimelineBuilderProps) {
         toast.error(saveResult.error);
         return;
       }
-      const activateResult = await activateCadence(cadence.id);
+      const activateResult = await activate(cadence.id);
       if (activateResult.success) {
         toast.success('Cadência ativada com sucesso!');
         router.push(`/cadences/${cadence.id}`);
@@ -110,6 +111,7 @@ export function TimelineBuilder({ cadence }: TimelineBuilderProps) {
 
   return (
     <div className="flex h-full flex-col">
+      {activateDialog}
       {/* Main area: Sidebar + Timeline (both inside DndContext) */}
       <div className="flex flex-1 gap-6 overflow-auto p-6">
         <CadenceTimeline

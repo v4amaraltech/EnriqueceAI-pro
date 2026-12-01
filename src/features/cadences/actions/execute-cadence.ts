@@ -27,6 +27,7 @@ import {
   readMixedAutoEmailScope,
   startOfBrtDay,
 } from '../services/mixed-auto-email.service';
+import { checkTestSend } from '../services/test-mode';
 import {
   completeEnrollmentWithoutStep,
   shouldSkipEmailStepForNoLeadEmail,
@@ -660,6 +661,47 @@ async function executeStepsCore(supabase: SupabaseClient): Promise<ActionResult<
         if (!paused) result.errors.push(`enrollment=${enrollment.id}: contato bloqueado, mas a pausa falhou`);
         result.skipped++;
         console.warn(`[cadence-engine] enrollment=${enrollment.id} status=${paused ? 'paused' : 'pause_failed'} reason=contact_hold tipo=${block.tipo}`);
+        continue;
+      }
+
+      // Modo teste: antes de montar o texto e de gravar qualquer 'sent', com o mesmo
+      // endereço que seria usado no envio.
+      const testSend = await checkTestSend(createServiceRoleClient(), {
+        orgId: enrollment.lead.org_id,
+        cadenceId: enrollment.cadence_id,
+        channel: 'email',
+        destination: enrollment.lead.email,
+      });
+      if (testSend.status === 'error') {
+        result.skipped++;
+        result.errors.push(`enrollment=${enrollment.id}: não deu para conferir o modo teste`);
+        console.error(`[cadence-engine] enrollment=${enrollment.id} status=skipped reason=test_mode_check_failed error="${testSend.error}"`);
+        continue;
+      }
+      if (testSend.status === 'blocked') {
+        const leadLabel = enrollment.lead.nome_fantasia || enrollment.lead.razao_social || enrollment.lead.cnpj;
+        const paused = await autoPauseEnrollment(
+          supabase,
+          enrollment.id,
+          'modo teste: destino fora da lista da equipe',
+          {
+            orgId: enrollment.lead.org_id,
+            userId: enrollment.lead.assigned_to,
+            leadName: leadLabel,
+            leadId: enrollment.lead_id,
+            cadenceName: enrollment.cadence.name,
+            cadenceId: enrollment.cadence_id,
+            channel: 'email',
+            notice: {
+              title: 'Cadência pausada — modo teste',
+              body: `"${leadLabel}" foi pausado na cadência "${enrollment.cadence.name}": ela está em modo teste e este e-mail não é da equipe. Nada foi enviado.`,
+            },
+          },
+          { scheduled_start_at: null },
+        );
+        if (!paused) result.errors.push(`enrollment=${enrollment.id}: modo teste, mas a pausa falhou`);
+        result.skipped++;
+        console.warn(`[cadence-engine] enrollment=${enrollment.id} status=${paused ? 'paused' : 'pause_failed'} reason=test_mode`);
         continue;
       }
 

@@ -12,6 +12,7 @@ import { exceedsLimit, isUnlimited } from '@/lib/utils/plan-limits';
 
 import { enrollLeads } from '@/features/cadences/actions/manage-cadences';
 import { loadCadenceAutoSend } from '@/features/cadences/services/auto-send';
+import { refuseTestCadence } from '@/features/cadences/services/test-mode';
 import { AUTO_SEND_NOT_CONFIRMED } from '@/features/cadences/utils/auto-send';
 import { dispatchWebhookEvent } from '@/features/cadences/services/webhook-dispatch.service';
 import { createNotificationsForOrgMembers } from '@/features/notifications/services/notification.service';
@@ -32,7 +33,7 @@ export async function createLead(
 
   const auth = await getAuthOrgIdResult();
   if (!auth.success) return auth;
-  const { orgId, userId, supabase } = auth.data;
+  const { orgId, userId, role, supabase } = auth.data;
 
   // As checagens de duplicata (email/telefone) DEVEM enxergar a organização
   // inteira — igual ao índice único org-wide `leads_org_id_email_active_key`.
@@ -139,6 +140,11 @@ export async function createLead(
   const isScheduled = !!parsed.data.cadence_id && parsed.data.enrollment_mode === 'scheduled';
   if (isScheduled && !parsed.data.scheduled_start) {
     return { success: false, error: 'Informe a data de início agendado. O lead não foi criado.' };
+  }
+
+  if (parsed.data.cadence_id) {
+    const refusal = await refuseTestCadence(supabase, orgId, parsed.data.cadence_id, role);
+    if (refusal) return { ...refusal, error: `${refusal.error} O lead não foi criado.` };
   }
 
   // Antes de criar: a falha na inscrição não derruba o cadastro, então recusar depois
