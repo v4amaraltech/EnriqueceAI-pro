@@ -35,7 +35,7 @@ export function createFakeSupabase(handler: Handler) {
     builder.insert = vi.fn((p: unknown) => setOp('insert', p));
     builder.upsert = vi.fn((p: unknown) => setOp('upsert', p));
     builder.delete = vi.fn(() => setOp('delete'));
-    for (const m of ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is', 'in', 'not', 'or', 'order', 'limit']) {
+    for (const m of ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is', 'in', 'not', 'or', 'order', 'limit', 'ilike', 'range']) {
       builder[m] = vi.fn((...args: unknown[]) => {
         q.filters.push([m, ...args]);
         return builder;

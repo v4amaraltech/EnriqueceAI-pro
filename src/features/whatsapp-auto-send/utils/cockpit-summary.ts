@@ -145,6 +145,7 @@ export function queueReasonLabel(status: string, reason: string | null): string 
   if (!reason) return null;
   if (reason.startsWith('send_error')) return 'Erro no envio — voltou para a fila manual';
   if (reason.startsWith('retry')) return 'Falhou, vai tentar de novo';
+  if (reason.startsWith('hold_check_failed')) return 'Não deu para conferir o bloqueio — vai tentar de novo';
   const labels: Record<string, string> = {
     stale: 'A cadência andou antes do envio',
     replied: 'O lead respondeu',
@@ -157,6 +158,7 @@ export function queueReasonLabel(status: string, reason: string | null): string 
     uncertain_send: 'Envio interrompido — confira no WhatsApp',
     owner_changed: 'Veio de outro SDR',
     owner_removed: 'Lead ficou sem responsável',
+    contact_hold: 'Contato bloqueado',
   };
   return labels[reason] ?? (status === 'failed' ? 'Falhou' : null);
 }
