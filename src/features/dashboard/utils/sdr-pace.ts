@@ -149,9 +149,9 @@ export function buildRateKpi(
 }
 
 export interface PerUnitKpi {
-  /** Conexões por reunião marcada; `null` sem reunião marcada. */
+  /** Ligações por reunião marcada; `null` sem reunião marcada. */
   actual: number | null;
-  /** Meta derivada (meta de conectadas ÷ meta de marcadas); `null` sem meta. */
+  /** Meta derivada (meta de ligações ÷ meta de marcadas); `null` sem meta. */
   target: number | null;
   /** meta ÷ real (quanto MENOR o real, melhor) — `null` sem meta ou sem real. */
   pct: number | null;
@@ -159,20 +159,20 @@ export interface PerUnitKpi {
 }
 
 /**
- * Quantas conexões o SDR precisa para marcar 1 reunião (conectadas ÷ marcadas).
+ * Quantas ligações o SDR precisa para marcar 1 reunião (ligações ÷ marcadas).
  * Quanto MENOR, melhor: a saúde é meta ÷ real, com os mesmos cortes das taxas.
- * Sem reunião marcada mas com conexões → vermelho (não converteu nenhuma).
+ * Sem reunião marcada mas com ligações → vermelho (não converteu nenhuma).
  */
 export function buildPerUnitKpi(
-  connected: number,
+  calls: number,
   scheduled: number,
-  connectedTarget: number,
+  callsTarget: number,
   scheduledTarget: number,
 ): PerUnitKpi {
-  const actual = scheduled > 0 ? connected / scheduled : null;
-  const target = connectedTarget > 0 && scheduledTarget > 0 ? connectedTarget / scheduledTarget : null;
+  const actual = scheduled > 0 ? calls / scheduled : null;
+  const target = callsTarget > 0 && scheduledTarget > 0 ? callsTarget / scheduledTarget : null;
   if (target === null) return { actual, target, pct: null, status: 'neutral' };
-  if (actual === null) return { actual, target, pct: null, status: connected > 0 ? 'critical' : 'neutral' };
+  if (actual === null) return { actual, target, pct: null, status: calls > 0 ? 'critical' : 'neutral' };
   const pct = actual > 0 ? target / actual : null;
   return { actual, target, pct, status: getRateStatus(pct) };
 }
