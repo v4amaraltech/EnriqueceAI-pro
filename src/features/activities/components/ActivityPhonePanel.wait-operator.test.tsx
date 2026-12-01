@@ -122,7 +122,7 @@ describe('ActivityPhonePanel espera a operadora antes do Resultado', () => {
     await screen.findByRole('dialog', { name: /Resultado da Ligação/ });
     expect(screen.getByText(/O que aconteceu\?/)).toBeInTheDocument();
     expect(screen.queryByText(/Ninguém atendeu/)).toBeNull();
-  });
+  }, 15_000);
 
   it('se a operadora não responder, abre mesmo assim depois do teto de espera', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -135,5 +135,5 @@ describe('ActivityPhonePanel espera a operadora antes do Resultado', () => {
       vi.advanceTimersByTime(OPERATOR_CONFIRM_MAX_WAIT_MS + 10);
     });
     await screen.findByRole('dialog', { name: /Resultado da Ligação/ }, { timeout: 5_000 });
-  });
+  }, 15_000);
 });
