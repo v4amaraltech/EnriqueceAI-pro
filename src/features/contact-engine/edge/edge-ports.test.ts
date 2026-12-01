@@ -27,7 +27,7 @@ vi.mock('../services/flag-scope.service', () => ({ isScopedFlagEnabled: mocks.fl
 vi.mock('../services/send-decision.service', () => ({ evaluateSend: vi.fn() }));
 vi.mock('../services/ownership.service', () => ({ getContactAccess: vi.fn() }));
 vi.mock('../services/call-priority.service', () => ({ recordDecisionEvent: vi.fn(), sanitizePayload: (p: unknown) => p }));
-vi.mock('@/features/bdr-steps/actions/rpc', () => ({ callRpc: vi.fn() }));
+vi.mock('@/lib/supabase/call-rpc', () => ({ callRpc: vi.fn() }));
 
 import { createEdgePorts } from './edge-ports';
 import { isEdgeAdapterEnabled } from './edge-command.service';

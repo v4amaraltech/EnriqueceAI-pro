@@ -64,15 +64,6 @@ async function orgsWithGmail(supabase: SupabaseClient): Promise<string[]> {
   return uniq((data ?? []).map((r) => r.org_id));
 }
 
-/** Orgs with a BDR IA mailbox (the only ones whose inbox is ingested). */
-async function orgsWithBdrMailbox(supabase: SupabaseClient): Promise<string[]> {
-  const { data } = (await from(supabase, 'gmail_connections')
-    .select('org_id')
-    .eq('bdr_ai', true)
-    .in('status', ['connected', 'error'])) as { data: Array<{ org_id: string }> | null };
-  return uniq((data ?? []).map((r) => r.org_id));
-}
-
 export const CRITICAL_WORKERS: CriticalWorker[] = [
   {
     job_name: 'reconcile-api4com-calls',
@@ -95,13 +86,6 @@ export const CRITICAL_WORKERS: CriticalWorker[] = [
     label: 'Detecção de respostas de e-mail',
     impact: 'Respostas de leads por e-mail podem não estar sendo detectadas — a cadência pode continuar para quem já respondeu.',
     notifyOrgIds: orgsWithGmail,
-  },
-  {
-    job_name: 'ingest-email-inbox',
-    stale_after_hours: 1, // every 5 min
-    label: 'Leitura da caixa de e-mail do BDR IA',
-    impact: 'E-mails recebidos na caixa do BDR IA podem não estar sendo lidos.',
-    notifyOrgIds: orgsWithBdrMailbox,
   },
   {
     job_name: 'process-whatsapp-queue',

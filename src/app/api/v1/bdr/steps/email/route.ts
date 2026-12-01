@@ -6,8 +6,8 @@ import { createServiceRoleClient } from '@/lib/supabase/service';
 import { from } from '@/lib/supabase/from';
 import { authenticateApiKey } from '@/features/inbound-api/services/api-key-auth';
 import { EmailService } from '@/features/integrations/services/email.service';
-import { effectiveDailyCap } from '@/features/bdr-admission/services/capacity';
-import { callRpc } from '@/features/bdr-steps/actions/rpc';
+import { effectiveDailyCap } from '@/features/cadences/services/daily-cap';
+import { callRpc } from '@/lib/supabase/call-rpc';
 import {
   assuntoDeResposta,
   desfechoDoEnvio,

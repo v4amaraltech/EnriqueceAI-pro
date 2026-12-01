@@ -11,7 +11,7 @@ import {
 } from './provider-adapters.service';
 
 vi.mock('@/lib/supabase/service', () => ({ createServiceRoleClient: vi.fn() }));
-vi.mock('@/features/email-conversations/services/gmail-inbox.service', () => ({ findMessageByRfcId: vi.fn() }));
+vi.mock('@/features/integrations/services/gmail-rfc-lookup', () => ({ findMessageByRfcId: vi.fn() }));
 vi.mock('@/features/integrations/services/email.service', () => ({ EmailService: { sendEmail: vi.fn() }, refreshAccessToken: vi.fn() }));
 vi.mock('@/features/integrations/services/whatsapp-evolution.service', () => ({ EvolutionWhatsAppService: { sendFromUserInstance: vi.fn() } }));
 vi.mock('@/features/integrations/services/whatsapp.service', () => ({ WhatsAppService: { sendMessage: vi.fn() } }));

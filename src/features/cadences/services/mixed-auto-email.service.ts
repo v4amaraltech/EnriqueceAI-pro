@@ -1,5 +1,5 @@
 import { entraNaFilaHumana } from '@/features/activities/utils/fila-humana';
-import { effectiveDailyCap } from '@/features/bdr-admission/services/capacity';
+import { effectiveDailyCap } from './daily-cap';
 import type { FlagRow } from '@/features/contact-engine/services/flag-scope.service';
 
 export const MIXED_AUTO_EMAIL_FLAG = 'cadence_mixed_auto_email_v1';

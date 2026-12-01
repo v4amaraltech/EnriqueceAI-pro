@@ -6,14 +6,14 @@ import { checkRateLimit } from '@/lib/security/rate-limit';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { from } from '@/lib/supabase/from';
 import { authenticateApiKey } from '@/features/inbound-api/services/api-key-auth';
-import { callRpc } from '@/features/bdr-steps/actions/rpc';
+import { callRpc } from '@/lib/supabase/call-rpc';
 import {
   MAX_WHATSAPP_POR_DIA,
   autorizouNasInformacoes,
   decidirWhatsApp,
-  escolherCelular,
   parseWhatsAppStepRequest,
 } from '@/features/bdr-steps/services/whatsapp-step';
+import { escolherCelular } from '@/lib/utils/br-mobile';
 
 export const dynamic = 'force-dynamic';
 

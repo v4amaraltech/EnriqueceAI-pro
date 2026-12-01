@@ -1,7 +1,7 @@
-import { callRpc } from '@/features/bdr-steps/actions/rpc';
-import { escolherCelular } from '@/features/bdr-steps/services/whatsapp-step';
+import { callRpc } from '@/lib/supabase/call-rpc';
 import { from } from '@/lib/supabase/from';
 import { createServiceRoleClient } from '@/lib/supabase/service';
+import { escolherCelular } from '@/lib/utils/br-mobile';
 
 import { recordDecisionEvent, sanitizePayload } from '../services/call-priority.service';
 import { getContactAccess } from '../services/ownership.service';
