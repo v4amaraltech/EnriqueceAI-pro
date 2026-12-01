@@ -6,6 +6,7 @@ import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { resolveUserEmails } from '@/lib/auth/user-directory';
 import { from } from '@/lib/supabase/from';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 
 import type { ChannelType } from '@/features/cadences/types';
 
@@ -124,11 +125,13 @@ export async function fetchLeadEnrollment(
     from(supabase, 'interactions')
       .select('*', { count: 'exact', head: true })
       .eq('lead_id', leadId)
-      .in('type', ['sent', 'delivered', 'opened', 'clicked']),
+      .in('type', ['sent', 'delivered', 'opened', 'clicked'])
+      .neq('channel', SYSTEM_CHANNEL),
     from(supabase, 'interactions')
       .select('*', { count: 'exact', head: true })
       .eq('lead_id', leadId)
-      .eq('type', 'sent'),
+      .eq('type', 'sent')
+      .neq('channel', SYSTEM_CHANNEL),
     from(supabase, 'interactions')
       .select('*', { count: 'exact', head: true })
       .eq('lead_id', leadId)

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { chunkedIn } from '@/lib/supabase/chunked-in';
 import { from } from '@/lib/supabase/from';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 
 // ──────────────────────────────────────────────────────────────
 // Types
@@ -237,6 +238,8 @@ export async function fetchResponseTimeData(
     .eq('org_id', orgId)
     .in('lead_id', leadIds)
     .in('type', ['sent', 'delivered'])
+    // Evento de sistema (ex.: "lead inscrito") não é primeiro contato.
+    .neq('channel', SYSTEM_CHANNEL)
     .order('created_at', { ascending: true }) as {
     data: { lead_id: string; cadence_id: string | null; created_at: string }[] | null;
   };

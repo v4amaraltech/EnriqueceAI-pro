@@ -3,6 +3,7 @@
 import type { ActionResult } from '@/lib/actions/action-result';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { from } from '@/lib/supabase/from';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 import { createNotificationsForOrgMembers } from '@/features/notifications/services/notification.service';
 
 const STALE_DAYS = 3;
@@ -56,6 +57,8 @@ export async function checkStaleCadences(): Promise<ActionResult<{ checked: numb
         .select('id', { count: 'exact', head: true })
         .eq('cadence_id', cadence.id)
         .eq('type', 'sent')
+        // Evento de sistema não é envio: não pode esconder cadência parada.
+        .neq('channel', SYSTEM_CHANNEL)
         .gte('created_at', cutoffISO)) as { count: number | null };
 
       if ((count ?? 0) > 0) continue;

@@ -3,6 +3,7 @@
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 
 import type { DrilldownResult } from '@/shared/components/drilldown/drilldown.types';
 import { fetchDrilldownInputSchema, type FetchDrilldownInput } from '@/shared/schemas/drilldown.schema';
@@ -63,6 +64,9 @@ export async function fetchDrilldownData(
           .select('id, type, created_at, lead_id, cadence_id, leads!inner(id, razao_social, nome_fantasia, email), cadences(id, name)', { count: 'exact' })
           .eq('org_id', orgId)
           .in('type', types)
+          // Como o card "Contactados", a lista ignora evento de sistema. Não garante o mesmo
+          // número: o card conta leads distintos, a lista conta eventos.
+          .neq('channel', SYSTEM_CHANNEL)
           .gte('created_at', fromDate)
           .lte('created_at', toDate)
           .order('created_at', { ascending: false })
@@ -209,6 +213,7 @@ export async function fetchDrilldownData(
         let query = from(supabase, 'interactions')
           .select('id, type, created_at, lead_id, cadence_id, leads!inner(id, razao_social, nome_fantasia, email), cadences(id, name)', { count: 'exact' })
           .eq('org_id', orgId)
+          .neq('channel', SYSTEM_CHANNEL)
           .gte('created_at', fromDate)
           .lte('created_at', toDate);
 

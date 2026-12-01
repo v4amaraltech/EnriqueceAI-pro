@@ -9,6 +9,7 @@ function createMockSupabase(
   const interactionsChain = {
     select: () => interactionsChain,
     eq: () => interactionsChain,
+    neq: () => interactionsChain,
     gte: () => interactionsChain,
     lte: () => interactionsChain,
     in: () => interactionsChain,

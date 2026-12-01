@@ -27,15 +27,15 @@ describe('calculateCadenceMetrics', () => {
   ];
 
   const interactions: RawInteraction[] = [
-    { type: 'sent', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'sent', cadence_id: 'c1', lead_id: 'l2', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'sent', cadence_id: 'c1', lead_id: 'l3', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'opened', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T11:00:00Z' },
-    { type: 'opened', cadence_id: 'c1', lead_id: 'l3', created_at: '2026-02-19T11:00:00Z' },
-    { type: 'replied', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T12:00:00Z' },
-    { type: 'bounced', cadence_id: 'c1', lead_id: 'l2', created_at: '2026-02-19T10:05:00Z' },
-    { type: 'sent', cadence_id: 'c2', lead_id: 'l4', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'meeting_scheduled', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T14:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c1', lead_id: 'l2', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c1', lead_id: 'l3', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'opened', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T11:00:00Z' },
+    { type: 'opened', channel: 'email', cadence_id: 'c1', lead_id: 'l3', created_at: '2026-02-19T11:00:00Z' },
+    { type: 'replied', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T12:00:00Z' },
+    { type: 'bounced', channel: 'email', cadence_id: 'c1', lead_id: 'l2', created_at: '2026-02-19T10:05:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c2', lead_id: 'l4', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'meeting_scheduled', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T14:00:00Z' },
   ];
 
   it('should calculate metrics for each cadence', () => {
@@ -95,11 +95,11 @@ describe('calculateSdrMetrics', () => {
   ];
 
   const interactions: RawInteraction[] = [
-    { type: 'sent', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'sent', cadence_id: 'c1', lead_id: 'l2', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'replied', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T12:00:00Z' },
-    { type: 'meeting_scheduled', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T14:00:00Z' },
-    { type: 'sent', cadence_id: 'c2', lead_id: 'l3', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c1', lead_id: 'l2', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'replied', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T12:00:00Z' },
+    { type: 'meeting_scheduled', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T14:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c2', lead_id: 'l3', created_at: '2026-02-19T10:00:00Z' },
   ];
 
   it('should calculate metrics per SDR', () => {
@@ -147,12 +147,12 @@ describe('calculateOverallMetrics', () => {
   ];
 
   const interactions: RawInteraction[] = [
-    { type: 'sent', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'sent', cadence_id: 'c1', lead_id: 'l2', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'sent', cadence_id: 'c1', lead_id: 'l4', created_at: '2026-02-19T10:00:00Z' },
-    { type: 'replied', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T12:00:00Z' },
-    { type: 'replied', cadence_id: 'c1', lead_id: 'l4', created_at: '2026-02-19T12:00:00Z' },
-    { type: 'meeting_scheduled', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T14:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c1', lead_id: 'l2', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'sent', channel: 'email', cadence_id: 'c1', lead_id: 'l4', created_at: '2026-02-19T10:00:00Z' },
+    { type: 'replied', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T12:00:00Z' },
+    { type: 'replied', channel: 'email', cadence_id: 'c1', lead_id: 'l4', created_at: '2026-02-19T12:00:00Z' },
+    { type: 'meeting_scheduled', channel: 'email', cadence_id: 'c1', lead_id: 'l1', created_at: '2026-02-19T14:00:00Z' },
   ];
 
   it('should use worked leads (enrolled + interacted) as base', () => {
