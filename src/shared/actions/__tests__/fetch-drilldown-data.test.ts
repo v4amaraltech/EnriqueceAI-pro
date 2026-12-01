@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/from', () => ({
 
 function createChainableMock(resolvedValue: { data: any; count: number | null }) {
   const chain: any = {};
-  const methods = ['select', 'eq', 'in', 'gte', 'lte', 'order', 'range'];
+  const methods = ['select', 'eq', 'neq', 'in', 'gte', 'lte', 'order', 'range'];
   for (const method of methods) {
     chain[method] = vi.fn(() => chain);
   }

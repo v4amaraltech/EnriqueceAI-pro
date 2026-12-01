@@ -7,6 +7,7 @@ import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
 
 import { safeRate } from '@/lib/utils/format';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 
 import type { AutoEmailCadenceMetrics } from '../cadences.contract';
 
@@ -45,7 +46,9 @@ export async function fetchAutoEmailMetrics(
   // lead_id powers per-prospect rates (unique leads who acted, not raw events).
   const { data: interactionRows, error: interactionError } = (await from(supabase, 'interactions')
     .select('cadence_id, type, lead_id, created_at')
-    .in('cadence_id', cadenceIds)) as {
+    .in('cadence_id', cadenceIds)
+    // Enviados, taxas e selo de saúde: evento de sistema não é envio.
+    .neq('channel', SYSTEM_CHANNEL)) as {
     data: Array<{ cadence_id: string; type: string; lead_id: string | null; created_at: string }> | null;
     error: { message: string } | null;
   };

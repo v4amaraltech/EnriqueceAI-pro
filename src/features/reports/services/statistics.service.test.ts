@@ -16,6 +16,7 @@ function createMockSupabase(overrides: Record<string, unknown> = {}) {
   const chainable = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
+    neq: vi.fn().mockReturnThis(),
     in: vi.fn().mockReturnThis(),
     not: vi.fn().mockReturnThis(),
     is: vi.fn().mockReturnThis(),
@@ -54,6 +55,7 @@ describe('fetchLossReasonStats', () => {
         const chain = {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+          neq: vi.fn().mockReturnThis(),
           not: vi.fn().mockReturnThis(),
           is: vi.fn().mockReturnThis(),
           gte: vi.fn().mockReturnThis(),
@@ -86,6 +88,7 @@ describe('fetchLossReasonStats', () => {
         const chain = {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+          neq: vi.fn().mockReturnThis(),
           not: vi.fn().mockReturnThis(),
           is: vi.fn().mockReturnThis(),
           gte: vi.fn().mockReturnThis(),
@@ -178,6 +181,7 @@ describe('fetchResponseTimeData', () => {
         const chain = {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+          neq: vi.fn().mockReturnThis(),
           is: vi.fn().mockReturnThis(),
           in: vi.fn().mockReturnThis(),
           gte: vi.fn().mockReturnThis(),
@@ -210,6 +214,7 @@ describe('fetchResponseTimeData', () => {
         const chain = {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+          neq: vi.fn().mockReturnThis(),
           is: vi.fn().mockReturnThis(),
           in: vi.fn().mockReturnThis(),
           gte: vi.fn().mockReturnThis(),
