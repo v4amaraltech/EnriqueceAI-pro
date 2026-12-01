@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = vi.fn();
 const quarantine = vi.fn();
+const reply = vi.fn();
+
+vi.mock('@/features/lead-messages/reply-handler', () => ({
+  handleInboundReply: (input: unknown) => reply(input),
+}));
 
 vi.mock('@/features/lead-messages/inbound', () => ({
   storeOrQuarantine: (...args: unknown[]) => store(...args),
@@ -46,6 +51,7 @@ const upsert = {
 beforeEach(() => {
   store.mockReset();
   quarantine.mockReset();
+  reply.mockReset();
   process.env.EVOLUTION_MESSAGES_WEBHOOK_SECRET = SECRET;
 });
 
@@ -106,5 +112,26 @@ describe('webhook de mensagens da Evolution', () => {
       bodyText: 'oi',
     });
     expect(store.mock.calls[1]?.[0]).toMatchObject({ providerMessageId: 'MSG-A' });
+  });
+
+  it('só mensagem recebida vai para o tratamento de resposta, com o resultado da gravação', async () => {
+    store.mockResolvedValue({ kind: 'matched', leadId: 'lead-1', record: 'inserted' });
+    await POST(request({ ...upsert, data: { ...upsert.data, key: { ...upsert.data.key, fromMe: true } } }));
+    expect(reply).not.toHaveBeenCalled();
+    expect((await POST(request(upsert))).status).toBe(200);
+    expect(reply).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: 'org-1', messageId: 'MSG-A', stored: { kind: 'matched', leadId: 'lead-1', record: 'inserted' } }),
+    );
+  });
+
+  it.each(['reactionMessage', 'protocolMessage', 'editedMessage', 'pollUpdateMessage'])('%s não conta como resposta', async (key) => {
+    await POST(request({ ...upsert, data: { ...upsert.data, message: { [key]: {} } } }));
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it('falha no tratamento da resposta: 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    reply.mockRejectedValueOnce(new Error('falha'));
+    expect((await POST(request(upsert))).status).toBe(500);
   });
 });

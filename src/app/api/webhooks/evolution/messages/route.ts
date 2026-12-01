@@ -4,8 +4,11 @@ import { NextResponse } from 'next/server';
 
 import { parseEvolutionUpsert } from '@/features/lead-messages/evolution-parse';
 import { quarantineLeadMessage, storeOrQuarantine } from '@/features/lead-messages/inbound';
+import { handleInboundReply } from '@/features/lead-messages/reply-handler';
 import { from } from '@/lib/supabase/from';
 import { createServiceRoleClient } from '@/lib/supabase/service';
+
+import { parseInboundMessage } from '../../../../../../supabase/functions/_shared/evolution-events';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,10 +58,12 @@ export async function POST(request: Request) {
 
 async function capture(instanceName: string, data: unknown, dateTime: string | null) {
   const db = createServiceRoleClient();
-  const { data: instance } = (await from(db, 'whatsapp_instances')
+  const { data: instance, error: instanceError } = (await from(db, 'whatsapp_instances')
     .select('id, org_id, phone')
     .eq('instance_name', instanceName)
-    .maybeSingle()) as { data: { id: string; org_id: string; phone: string | null } | null };
+    .maybeSingle()) as { data: { id: string; org_id: string; phone: string | null } | null; error?: { message: string } | null };
+  // Erro de leitura não é "instância desconhecida": precisa virar 500.
+  if (instanceError) throw new Error('instance_lookup_failed');
   if (!instance) return NextResponse.json({ received: true, warning: 'instance_not_found' });
 
   const parsed = parseEvolutionUpsert(data, dateTime);
@@ -80,7 +85,7 @@ async function capture(instanceName: string, data: unknown, dateTime: string | n
     return NextResponse.json({ received: true });
   }
 
-  await storeOrQuarantine({
+  const stored = await storeOrQuarantine({
     db,
     orgId: instance.org_id,
     channel: 'whatsapp',
@@ -95,6 +100,18 @@ async function capture(instanceName: string, data: unknown, dateTime: string | n
     occurredAt: parsed.occurredAt,
     status: parsed.direction === 'outbound' ? 'sent' : null,
   });
+
+  // Mesma regra da Edge: reação, apagar/editar e voto em enquete não são resposta.
+  if (parsed.direction === 'inbound' && parseInboundMessage(data)) {
+    await handleInboundReply({
+      db,
+      orgId: instance.org_id,
+      messageId: parsed.messageId,
+      occurredAt: parsed.occurredAt,
+      text: parsed.text,
+      stored,
+    });
+  }
 
   return NextResponse.json({ received: true });
 }

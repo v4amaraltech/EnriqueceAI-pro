@@ -5,7 +5,7 @@ import { createServiceRoleClient } from '@/lib/supabase/service';
 
 import { isLeadMessagesCaptureEnabled } from './flag';
 import { brPhoneVariants, phoneDigits } from './phone-match';
-import { recordLeadMessage, recordLeadMessageStatus, type LeadMessageMedia } from './record';
+import { recordLeadMessage, recordLeadMessageStatus, type LeadMessageMedia, type RecordResult } from './record';
 
 type Db = SupabaseClient;
 
@@ -72,7 +72,7 @@ export async function matchLeadByContactPhone(
 ): Promise<
   | { kind: 'one'; match: InboundMatch }
   | { kind: 'none' }
-  | { kind: 'ambiguous' }
+  | { kind: 'ambiguous'; leadIds: string[] }
 > {
   const variants = brPhoneVariants(phone);
   if (variants.length === 0) return { kind: 'none' };
@@ -87,7 +87,7 @@ export async function matchLeadByContactPhone(
     ? await liveLeadsByPhone(db, orgId, variants, contactLeadIds)
     : contactLeadIds;
   if (leadIds.length === 0) return { kind: 'none' };
-  if (leadIds.length > 1) return { kind: 'ambiguous' };
+  if (leadIds.length > 1) return { kind: 'ambiguous', leadIds };
   return {
     kind: 'one',
     match: {
@@ -141,6 +141,12 @@ export async function quarantineLeadMessage(input: {
   }
 }
 
+export type StoreResult =
+  | { kind: 'matched'; leadId: string; record: RecordResult }
+  | { kind: 'ambiguous'; leadIds: string[] }
+  | { kind: 'none' }
+  | { kind: 'skipped' };
+
 export async function storeOrQuarantine(input: {
   db: Db;
   orgId: string;
@@ -161,8 +167,8 @@ export async function storeOrQuarantine(input: {
   aiGenerated?: boolean;
   occurredAt?: string | null;
   status?: 'sent' | 'delivered' | 'read' | 'failed' | null;
-}): Promise<void> {
-  if (!(await isLeadMessagesCaptureEnabled(input.orgId))) return;
+}): Promise<StoreResult> {
+  if (!(await isLeadMessagesCaptureEnabled(input.orgId))) return { kind: 'skipped' };
   // Telefones do próprio lead só na Evolution; os outros provedores seguem casando só por contato.
   const found = await matchLeadByContactPhone(input.db, input.orgId, input.phone, {
     includeLeadPhones: input.provider === 'evolution',
@@ -181,9 +187,9 @@ export async function storeOrQuarantine(input: {
       occurredAt: input.occurredAt,
       reason: found.kind === 'ambiguous' ? 'ambiguous_lead' : 'no_lead',
     });
-    return;
+    return found.kind === 'ambiguous' ? { kind: 'ambiguous', leadIds: found.leadIds } : { kind: 'none' };
   }
-  await recordLeadMessage({
+  const record = await recordLeadMessage({
     orgId: input.orgId,
     leadId: found.match.leadId,
     leadContactId: found.match.leadContactId,
@@ -205,6 +211,7 @@ export async function storeOrQuarantine(input: {
     occurredAt: input.occurredAt ?? undefined,
     status: input.status,
   });
+  return { kind: 'matched', leadId: found.match.leadId, record };
 }
 
 export async function appendStatusByProviderMessage(input: {

@@ -387,6 +387,28 @@ describe('ciclo anti no-show', () => {
     expect(db.rows('interactions').some((row) => String(row.message_content).includes('não foi marcado como perdido'))).toBe(true);
   });
 
+  it.each([
+    ['resposta "confirmado" antes da reunião não encerra a recuperação', '2026-11-10T12:00:00.000Z', 'active'],
+    ['resposta depois da abertura da recuperação encerra', '2026-11-13T12:00:00.000Z', 'completed'],
+  ])('%s', async (_caso, repliedAt, status) => {
+    seedFlag(db, true);
+    seedLead(db);
+    seedSteps(db);
+    db.rows('anti_no_show_enrollments').push({
+      id: 'enr-rec', org_id: ORG, lead_id: LEAD, phase: 'recovery', status: 'active',
+      meeting_starts_at: MEETING, context: 'outbound', confirmed_at: null, confirmation_source: null,
+      enrolled_at: '2026-11-12T18:10:00.000Z', booked_at: DAY.toISOString(),
+      recovery_opened_at: '2026-11-12T18:10:00.000Z', source: 'sdr', sdr_user_id: SDR, calendar_event_id: 'evt-1',
+    });
+    db.rows('interactions').push({ id: 'int-r', org_id: ORG, lead_id: LEAD, type: 'replied', created_at: repliedAt });
+
+    await runAntiNoShowTick(db.client as never, [ORG], deps(db, new Date('2026-11-13T14:00:00.000Z')));
+
+    const row = db.rows('anti_no_show_enrollments').find((r) => r.id === 'enr-rec')!;
+    expect(row.status).toBe(status);
+    if (status === 'completed') expect(row.completed_reason).toBe('replied');
+  });
+
   it('remarcar durante a recuperação volta para a fase anterior à reunião', async () => {
     seedFlag(db, true);
     seedLead(db, { meeting_starts_at: '2026-11-17T18:00:00.000Z' });
