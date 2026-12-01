@@ -77,6 +77,12 @@ interface Scenario {
   leadOwner?: string | null;
   slotFree?: boolean;
   pauseApplies?: boolean;
+  /** Linhas de `contact_holds` devolvidas; `'erro'` = leitura falhou. */
+  holds?: Array<{ tipo: string }> | 'erro';
+  /** Motivos dos outros itens pendentes do número (para o aviso único). */
+  otherReasons?: string[];
+  deleteFails?: boolean;
+  pauseEnrollmentFails?: boolean;
 }
 
 function scenario(s: Scenario = {}) {
@@ -90,9 +96,23 @@ function scenario(s: Scenario = {}) {
     leadOwner = SDR,
     slotFree = true,
     pauseApplies = true,
+    holds = [],
+    otherReasons = [],
+    deleteFails = false,
+    pauseEnrollmentFails = false,
   } = s;
 
   return createFakeSupabase((q: RecordedQuery) => {
+    if (q.table === 'contact_holds') {
+      return holds === 'erro' ? { error: { message: 'timeout' } } : { data: holds.map((h) => ({ lead_id: 'lead-1', ...h })) };
+    }
+    if (q.table === 'whatsapp_send_queue' && q.op === 'delete' && deleteFails) return { error: { message: 'boom' } };
+    if (q.table === 'cadence_enrollments' && q.op === 'update' && pauseEnrollmentFails) return { error: { message: 'boom' } };
+    if (q.table === 'whatsapp_send_queue' && q.filters.some((f) => f[0] === 'ilike')) {
+      return { data: otherReasons.map((reason) => ({ reason })) };
+    }
+    if (q.table === 'lead_contacts') return { data: [] };
+    if (q.table === 'leads' && q.op === 'select' && !q.single) return { data: [] };
     if (q.table === 'whatsapp_send_queue') {
       if (q.op === 'select' && q.single) return { data: pendingItem };
       if (q.op === 'select') return { count: sentTodayCounted };
@@ -348,5 +368,65 @@ describe('tripBrake', () => {
     expect(updatesOf(fake.queries, 'whatsapp_instances')).toContainEqual(
       expect.objectContaining({ auto_send_daily_limit: 40, auto_send_limit_changed_on: '2026-11-09' }),
     );
+  });
+});
+
+describe('bloqueio de contato no envio', () => {
+  const run = async (s: Scenario) => {
+    const fake = scenario(s);
+    fake.rpc.mockImplementation((() => Promise.resolve({ data: [], error: null })) as never);
+    const outcome = await processSender(fake.client, NOW, { userId: SDR, orgId: ORG }, instance());
+    return { fake, outcome };
+  };
+
+  it.each(['total', 'prospeccao'])('bloqueio %s: não envia, pausa a inscrição sem data e tira o item da fila', async (tipo) => {
+    const { fake, outcome } = await run({ holds: [{ tipo }] });
+    expect(outcome).toBe('canceled');
+    expect(send).not.toHaveBeenCalled();
+    expect(updatesOf(fake.queries, 'cadence_enrollments')).toContainEqual({ status: 'paused', scheduled_start_at: null });
+    expect(fake.queries.some((q) => q.table === 'whatsapp_send_queue' && q.op === 'delete')).toBe(true);
+    expect(fake.queries.some((q) => q.table === 'interactions' && q.op === 'insert')).toBe(false);
+    const holdsQuery = fake.queries.find((q) => q.table === 'contact_holds')!;
+    expect(holdsQuery.filters).toContainEqual(['in', 'tipo', ['total', 'prospeccao']]);
+  });
+
+  const queueUpdates = (fake: ReturnType<typeof scenario>) => updatesOf(fake.queries, 'whatsapp_send_queue');
+  const failed = (n: number) => ({ status: 'pending', attempts: 0, reason: `hold_check_failed:${n}`, created_at: NOW.toISOString() });
+
+  it('erro de leitura: não envia, vai para o fim da fila sem gastar tentativa e nada vira enviado', async () => {
+    const { fake, outcome } = await run({ holds: 'erro' });
+    expect(outcome).toBe('not_sent');
+    expect(send).not.toHaveBeenCalled();
+    expect(queueUpdates(fake)).toContainEqual(failed(1));
+    expect(queueUpdates(fake).some((u) => u.status === 'sent')).toBe(false);
+    expect(updatesOf(fake.queries, 'cadence_enrollments')).toEqual([]);
+    expect(fake.queries.some((q) => q.op === 'delete')).toBe(false);
+    expect(createNotification).not.toHaveBeenCalled();
+  });
+
+  it('na terceira falha do item avisa SDR e gestores, uma vez por número', async () => {
+    const third = { pendingItem: { ...ITEM, reason: 'hold_check_failed:2' }, holds: 'erro' as const };
+    const { fake } = await run(third);
+    expect(queueUpdates(fake)).toContainEqual(failed(3));
+    expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(createNotificationsForOrgMembers).toHaveBeenCalledTimes(1);
+
+    vi.mocked(createNotification).mockClear();
+    await run({ ...third, otherReasons: ['hold_check_failed:5'] });
+    expect(createNotification).not.toHaveBeenCalled();
+  });
+
+  it('pausa que falha: não envia e o item vai para o fim da fila', async () => {
+    const { fake, outcome } = await run({ holds: [{ tipo: 'total' }], pauseEnrollmentFails: true });
+    expect(outcome).toBe('not_sent');
+    expect(send).not.toHaveBeenCalled();
+    expect(queueUpdates(fake)).toContainEqual({ status: 'pending', attempts: 0, reason: 'contact_hold', created_at: NOW.toISOString() });
+    expect(fake.queries.some((q) => q.op === 'delete')).toBe(false);
+  });
+
+  it('apagar o item falha: fica cancelado, nunca preso em "sending"', async () => {
+    const { fake, outcome } = await run({ holds: [{ tipo: 'total' }], deleteFails: true });
+    expect(outcome).toBe('canceled');
+    expect(queueUpdates(fake)).toContainEqual({ status: 'canceled', reason: 'contact_hold' });
   });
 });

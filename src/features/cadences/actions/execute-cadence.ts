@@ -12,6 +12,7 @@ import { brtDateKey, isBrHoliday } from '@/lib/utils/br-holidays';
 
 import { AIService } from '@/features/ai/services/ai.service';
 import { buildLeadContext } from '@/features/ai/utils/build-lead-context';
+import { checkSendBlock } from '@/features/contact-holds/services/send-block';
 import { EmailService } from '@/features/integrations/services/email.service';
 
 import { createNotification } from '@/features/notifications/services/notification.service';
@@ -96,10 +97,16 @@ async function autoPauseEnrollment(
     /** Overrides the default "lead sem email/telefone" notification text. */
     notice?: { title: string; body: string };
   },
-): Promise<void> {
-  await from(supabase, 'cadence_enrollments')
-    .update({ status: 'paused' } as Record<string, unknown>)
+  extra: Record<string, unknown> = {},
+): Promise<boolean> {
+  const { error: pauseErr } = await from(supabase, 'cadence_enrollments')
+    .update({ status: 'paused', ...extra } as Record<string, unknown>)
     .eq('id', enrollmentId);
+  if (pauseErr) {
+    // Sem pausa, não grava timeline nem avisa: diria algo que não aconteceu.
+    console.error(`[cadence-engine] enrollment=${enrollmentId} status=auto_pause_failed reason=${reason}:`, pauseErr);
+    return false;
+  }
   console.error(`[cadence-engine] enrollment=${enrollmentId} status=auto_paused reason=${reason}`);
 
   if (notifyCtx) {
@@ -143,6 +150,7 @@ async function autoPauseEnrollment(
       console.error(`[cadence-engine] Failed to create notification for enrollment=${enrollmentId}:`, notifErr);
     }
   }
+  return true;
 }
 
 /** Mark an interaction as failed with error metadata */
@@ -614,6 +622,49 @@ async function executeStepsCore(supabase: SupabaseClient): Promise<ActionResult<
         if (skip === 'ended') result.completed++;
         result.skipped++;
         console.warn(`[cadence-engine] enrollment=${enrollment.id} step=${step.step_order} status=${skip} reason=no_lead_email duration_ms=${Date.now() - stepStart}`);
+        continue;
+      }
+
+      // Bloqueio de contato: antes de montar o texto (e gastar IA) e de gravar qualquer 'sent'. Este
+      // motor só envia e-mail (os outros canais saem pela fila do SDR ou pela do WhatsApp automático).
+      const block = await checkSendBlock(createServiceRoleClient(), {
+        orgId: enrollment.lead.org_id,
+        leadId: enrollment.lead_id,
+        emails: [enrollment.lead.email],
+        phones: [enrollment.lead.telefone],
+      });
+      if (block.status === 'error') {
+        // Nada é gravado: a inscrição segue vencida e a próxima rodada tenta de novo.
+        result.skipped++;
+        result.errors.push(`enrollment=${enrollment.id}: não deu para ler o bloqueio de contato`);
+        console.error(`[cadence-engine] enrollment=${enrollment.id} status=skipped reason=hold_check_failed error="${block.error}"`);
+        continue;
+      }
+      if (block.status === 'blocked') {
+        const leadLabel = enrollment.lead.nome_fantasia || enrollment.lead.razao_social || enrollment.lead.cnpj;
+        const paused = await autoPauseEnrollment(
+          supabase,
+          enrollment.id,
+          `contact_hold (${block.tipo})`,
+          {
+            orgId: enrollment.lead.org_id,
+            userId: enrollment.lead.assigned_to,
+            leadName: leadLabel,
+            leadId: enrollment.lead_id,
+            cadenceName: enrollment.cadence.name,
+            cadenceId: enrollment.cadence_id,
+            channel: 'email',
+            notice: {
+              title: 'Cadência pausada — contato bloqueado',
+              body: `"${leadLabel}" foi pausado na cadência "${enrollment.cadence.name}": há um bloqueio de contato. Nada foi enviado.`,
+            },
+          },
+          // Pausa com data de retomada seria reativada sozinha no próximo ciclo.
+          { scheduled_start_at: null },
+        );
+        if (!paused) result.errors.push(`enrollment=${enrollment.id}: contato bloqueado, mas a pausa falhou`);
+        result.skipped++;
+        console.warn(`[cadence-engine] enrollment=${enrollment.id} status=${paused ? 'paused' : 'pause_failed'} reason=contact_hold tipo=${block.tipo}`);
         continue;
       }
 

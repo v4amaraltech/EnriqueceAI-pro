@@ -12,6 +12,7 @@ import { buildLeadContext } from '@/features/ai/utils/build-lead-context';
 import { markLeadLostOnCadenceEnd } from '@/features/cadences/services/cadence-end-loss.service';
 import { buildLeadTemplateVariables } from '@/features/cadences/utils/build-template-variables';
 import { renderTemplate } from '@/features/cadences/utils/render-template';
+import { checkSendBlock } from '@/features/contact-holds/services/send-block';
 import { WhatsAppCreditService } from '@/features/integrations/services/whatsapp-credit.service';
 import { EvolutionWhatsAppService } from '@/features/integrations/services/whatsapp-evolution.service';
 import { recordLeadMessage } from '@/features/lead-messages/record';
@@ -60,6 +61,7 @@ interface QueueItemRow {
   cadence_id: string;
   step_id: string;
   attempts: number;
+  reason?: string | null;
 }
 
 interface LeadRow {
@@ -239,7 +241,7 @@ export async function processSender(
   }
 
   const { data: item } = (await from(supabase, 'whatsapp_send_queue' as never)
-    .select('id, org_id, sender_user_id, lead_id, enrollment_id, cadence_id, step_id, attempts')
+    .select('id, org_id, sender_user_id, lead_id, enrollment_id, cadence_id, step_id, attempts, reason')
     .eq('sender_user_id', sender.userId)
     .eq('status', 'pending')
     .order('created_at', { ascending: true })
@@ -382,6 +384,22 @@ async function sendItem(
     await setItem({ status: 'failed', reason: 'empty_message' });
     return 'failed';
   }
+
+  // Bloqueio de contato, lido agora (o item pode ter esperado horas na fila).
+  const block = await checkSendBlock(supabase, {
+    orgId: item.org_id,
+    leadId: item.lead_id,
+    phones: [phone.raw],
+    emails: [lead.email],
+  });
+  if (block.status === 'error') {
+    console.error(`[whatsapp-auto-send] item=${item.id} não deu para ler o bloqueio:`, block.error);
+    const failures = holdCheckFailures(item.reason) + 1;
+    await deferItem(supabase, now, item, `${HOLD_CHECK_FAILED}:${failures}`);
+    if (failures === HOLD_CHECK_ALERT_AFTER) await alertHoldCheck(supabase, item);
+    return 'not_sent';
+  }
+  if (block.status === 'blocked') return cancelBlocked(supabase, now, item, block.tipo);
 
   const credit = await WhatsAppCreditService.checkAndDeductCredit(item.org_id, supabase);
   if (!credit.allowed) {
@@ -635,6 +653,97 @@ async function skipStep(supabase: SupabaseClient, item: QueueItemRow, reason: 'm
     metadata: { system_event: 'step_skipped_auto', skip_reason: reason, queue_item_id: item.id, step_id: item.step_id },
   } as Record<string, unknown>);
   await advance(supabase, item);
+}
+
+/**
+ * Contato bloqueado: pausa a inscrição e tira o item da fila. Apagar (em vez de marcar) deixa o passo
+ * voltar a ser enfileirado, e checado de novo, se alguém tirar o bloqueio e retomar a cadência.
+ */
+async function cancelBlocked(supabase: SupabaseClient, now: Date, item: QueueItemRow, tipo: string): Promise<SenderOutcome> {
+  // `scheduled_start_at` nulo: pausa com data seria reativada sozinha pelo motor.
+  const { error } = await from(supabase, 'cadence_enrollments')
+    .update({ status: 'paused', scheduled_start_at: null } as Record<string, unknown>)
+    .eq('id', item.enrollment_id)
+    .eq('status', 'active');
+  if (error) {
+    console.error(`[whatsapp-auto-send] item=${item.id} contato bloqueado, mas a pausa falhou:`, error.message);
+    await deferItem(supabase, now, item, 'contact_hold');
+    return 'not_sent';
+  }
+  const { error: deleteErr } = await from(supabase, 'whatsapp_send_queue' as never).delete().eq('id', item.id);
+  if (deleteErr) {
+    // Não pode ficar em 'sending': viraria "confira se saiu" e tarefa manual para um contato bloqueado.
+    console.error(`[whatsapp-auto-send] item=${item.id} bloqueado, mas não foi apagado:`, deleteErr.message);
+    await from(supabase, 'whatsapp_send_queue' as never)
+      .update({ status: 'canceled', reason: 'contact_hold' } as never)
+      .eq('id', item.id);
+  }
+  await logLeadEvent(supabase, {
+    orgId: item.org_id,
+    leadId: item.lead_id,
+    userId: null,
+    event: 'cadence_paused',
+    message: `Cadência pausada — contato bloqueado (${tipo}). O WhatsApp automático não saiu.`,
+    metadata: { reason: 'contact_hold', hold_type: tipo, cadence_id: item.cadence_id, enrollment_id: item.enrollment_id, auto: true },
+  });
+  return 'canceled';
+}
+
+const HOLD_CHECK_FAILED = 'hold_check_failed';
+/** Falhas seguidas de leitura no mesmo item até avisar SDR e gestores. */
+const HOLD_CHECK_ALERT_AFTER = 3;
+
+/** A contagem fica no próprio motivo (`hold_check_failed:2`): não há coluna para ela. */
+function holdCheckFailures(reason: string | null | undefined): number {
+  const match = reason?.match(/^hold_check_failed:(\d+)$/);
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * Devolve o item sem gastar tentativa e para o FIM da fila do número (a fila anda por `created_at`):
+ * um item que sempre falha não segura os outros, e segue sendo tentado na vez dele.
+ */
+async function deferItem(supabase: SupabaseClient, now: Date, item: QueueItemRow, reason: string): Promise<void> {
+  const { error } = await from(supabase, 'whatsapp_send_queue' as never)
+    .update({ status: 'pending', attempts: item.attempts - 1, reason, created_at: now.toISOString() } as never)
+    .eq('id', item.id);
+  if (error) console.error(`[whatsapp-auto-send] item=${item.id} não voltou para a fila:`, error.message);
+}
+
+/** Um aviso por número: se outro item pendente já chegou ao limite, o aviso já foi dado. */
+async function alertHoldCheck(supabase: SupabaseClient, item: QueueItemRow): Promise<void> {
+  const { data } = (await from(supabase, 'whatsapp_send_queue' as never)
+    .select('reason')
+    .eq('sender_user_id', item.sender_user_id)
+    .eq('status', 'pending')
+    .neq('id', item.id)
+    .ilike('reason', `${HOLD_CHECK_FAILED}:%`)) as { data: Array<{ reason: string }> | null };
+  if (data?.some((row) => holdCheckFailures(row.reason) >= HOLD_CHECK_ALERT_AFTER)) return;
+
+  const title = 'WhatsApp automático: mensagem parada';
+  const body = `Não deu para conferir o bloqueio de contato ${HOLD_CHECK_ALERT_AFTER} vezes. A mensagem não saiu e continua na fila.`;
+  await notifySafe({
+    org_id: item.org_id,
+    user_id: item.sender_user_id,
+    type: 'integration_error',
+    title,
+    body,
+    resource_type: 'lead',
+    resource_id: item.lead_id,
+  });
+  try {
+    await createNotificationsForOrgMembers({
+      orgId: item.org_id,
+      type: 'integration_error',
+      title,
+      body: `${body} (SDR: ${item.sender_user_id})`,
+      resourceType: 'lead',
+      roleFilter: 'manager',
+      excludeUserId: item.sender_user_id,
+    });
+  } catch (err) {
+    console.error('[whatsapp-auto-send] aviso aos gestores falhou:', err);
+  }
 }
 
 /** Destino sem WhatsApp: mesma marca do botão "Não é WhatsApp"; o motor avança os passos. */
