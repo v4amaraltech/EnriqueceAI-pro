@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { findMessageByRfcId } from '@/features/email-conversations/services/gmail-inbox.service';
+import { findMessageByRfcId } from '@/features/integrations/services/gmail-rfc-lookup';
 import { recordLeadMessage } from '@/features/lead-messages/record';
 import { EmailService, refreshAccessToken, type GmailConnection } from '@/features/integrations/services/email.service';
 import { EvolutionWhatsAppService } from '@/features/integrations/services/whatsapp-evolution.service';

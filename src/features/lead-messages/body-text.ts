@@ -1,4 +1,4 @@
-import { stripQuotedReply } from '@/features/email-conversations/services/inbound-classifier';
+import { stripQuotedReply } from '@/lib/utils/strip-quoted-reply';
 import { toPlainText } from '@/lib/utils/html-to-plaintext';
 
 /**

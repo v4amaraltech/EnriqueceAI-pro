@@ -70,13 +70,11 @@ describe('health-check-workers — robôs vigiados', () => {
     vi.setSystemTime(new Date('2026-10-05T15:00:00Z')); // segunda, 12h BRT
     mocks.states['reconcile-api4com-calls'] = ok(0.5);
     mocks.states['check-email-replies'] = ok(3);
-    mocks.states['ingest-email-inbox'] = ok(0.1);
     mocks.states['execute-cadence-steps'] = ok(0.1);
 
     const s = await run();
 
     expect(byJob(s, 'check-email-replies')).toMatchObject({ status: 'stale', alerted: true });
-    expect(byJob(s, 'ingest-email-inbox')).toMatchObject({ status: 'healthy' });
     // Só a org que usa e-mail é avisada, com texto de impacto (sem jargão de "worker").
     expect(mocks.notify).toHaveBeenCalledTimes(1);
     expect(mocks.notify).toHaveBeenCalledWith(
@@ -100,7 +98,6 @@ describe('health-check-workers — robôs vigiados', () => {
     mocks.states['reconcile-api4com-calls'] = ok(0.5);
     mocks.states['execute-cadence-steps'] = ok(40); // última rodada na sexta
     mocks.states['check-email-replies'] = ok(0.1);
-    mocks.states['ingest-email-inbox'] = ok(0.1);
 
     const s = await run();
 
@@ -114,7 +111,6 @@ describe('health-check-workers — robôs vigiados', () => {
     mocks.states['reconcile-api4com-calls'] = ok(0.5);
     mocks.states['execute-cadence-steps'] = ok(2);
     mocks.states['check-email-replies'] = ok(0.1);
-    mocks.states['ingest-email-inbox'] = ok(0.1);
 
     const s = await run();
 
@@ -124,11 +120,11 @@ describe('health-check-workers — robôs vigiados', () => {
   it('robô recém-vigiado sem registro ainda (logo após o deploy) não dispara alerta', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-05T16:00:00Z'));
-    mocks.states = { 'reconcile-api4com-calls': ok(0.5) }; // nenhum estado para os 3 novos
+    mocks.states = { 'reconcile-api4com-calls': ok(0.5) }; // nenhum estado para os novos
 
     const s = await run();
 
-    for (const job of ['execute-cadence-steps', 'check-email-replies', 'ingest-email-inbox']) {
+    for (const job of ['execute-cadence-steps', 'check-email-replies']) {
       expect(byJob(s, job)).toMatchObject({ status: 'not_tracked_yet', alerted: false });
     }
     expect(mocks.notify).not.toHaveBeenCalled();

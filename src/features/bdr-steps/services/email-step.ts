@@ -7,7 +7,7 @@
  */
 import { isUuid } from '@/lib/utils/uuid';
 
-import type { ParseResult } from './external-step';
+import type { ParseResult } from './parse-result';
 
 export interface EmailStepRequest {
   /** Passo reservado no claim. Ausente só no modo teste. */

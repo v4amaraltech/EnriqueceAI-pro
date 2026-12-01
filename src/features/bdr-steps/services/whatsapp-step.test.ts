@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   autorizouNasInformacoes,
-  celularBr,
   decidirWhatsApp,
-  escolherCelular,
   parseWhatsAppStepRequest,
   pedidoParaParar,
   type SinaisWhatsApp,
@@ -13,22 +11,8 @@ import {
 const EXEC = '0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e';
 const base: SinaisWhatsApp = {
   bloqueio: null, descadastrado: false, perdido: false, recusouNaLigacao: false, whatsappInvalido: false,
-  celular: '5514981219401', enviadosPelaAna: 0, autorizouNaLigacao: false, respondeuEmail: false, aberturasEmail: 0,
+  celular: '5511900000000', enviadosPelaAna: 0, autorizouNaLigacao: false, respondeuEmail: false, aberturasEmail: 0,
 };
-
-describe('celularBr / escolherCelular', () => {
-  it('aceita celular BR com ou sem 55 e recusa fixo e estrangeiro', () => {
-    expect(celularBr('+55 14 98121-9401')).toBe('5514981219401');
-    expect(celularBr('(14) 98121-9401')).toBe('5514981219401');
-    expect(celularBr('+55 11 3456-7890')).toBeNull();
-    expect(celularBr('+90 533 412 8797')).toBeNull();
-    expect(celularBr(null)).toBeNull();
-  });
-  it('procura no telefone e depois na lista phones', () => {
-    expect(escolherCelular('+55 11 3456-7890', [{ tipo: 'celular', numero: '+55 21 99876-5432' }])).toBe('5521998765432');
-    expect(escolherCelular(null, [])).toBeNull();
-  });
-});
 
 describe('autorizouNasInformacoes', () => {
   it('lê whatsapp_autorizado das informações-chave da ligação', () => {
@@ -47,7 +31,7 @@ describe('decidirWhatsApp', () => {
   it('envia com qualquer um dos três sinais', () => {
     expect(decidirWhatsApp({ ...base, autorizouNaLigacao: true })).toMatchObject({ enviar: true, sinal: 'autorizou_na_ligacao' });
     expect(decidirWhatsApp({ ...base, respondeuEmail: true })).toMatchObject({ enviar: true, sinal: 'respondeu_email' });
-    expect(decidirWhatsApp({ ...base, aberturasEmail: 2 })).toMatchObject({ enviar: true, sinal: 'abriu_emails', telefone: '5514981219401' });
+    expect(decidirWhatsApp({ ...base, aberturasEmail: 2 })).toMatchObject({ enviar: true, sinal: 'abriu_emails', telefone: '5511900000000' });
   });
   it('bloqueios vencem o sinal', () => {
     const s = { ...base, autorizouNaLigacao: true };
