@@ -39,7 +39,7 @@ beforeEach(() => {
 
 describe('captura da conversa', () => {
   it('não grava quando a flag está desligada', async () => {
-    await recordLeadMessage({
+    const result = await recordLeadMessage({
       orgId: 'org-1',
       leadId: 'lead-1',
       channel: 'whatsapp',
@@ -49,6 +49,7 @@ describe('captura da conversa', () => {
       bodyText: 'oi',
     });
     expect(state.upserts).toEqual([]);
+    expect(result).toBe('skipped');
   });
 
   it('grava o texto e o status sem arquivo de mídia, e ignora duplicata', async () => {
@@ -150,5 +151,21 @@ describe('captura da conversa', () => {
       mime: 'image/png',
     });
     expect(mediaMetadata({ type: '  ' })).toBeNull();
+  });
+
+  it('diz se gravou ou se já existia', async () => {
+    state.enabled = true;
+    const draft = {
+      orgId: 'org-1',
+      leadId: 'lead-1',
+      channel: 'whatsapp' as const,
+      direction: 'inbound' as const,
+      provider: 'evolution' as const,
+      providerMessageId: 'evo-9',
+      bodyText: 'oi',
+    };
+    expect(await recordLeadMessage(draft)).toBe('inserted');
+    // O banco falso passa a devolver a linha depois do primeiro upsert.
+    expect(await recordLeadMessage(draft)).toBe('duplicate');
   });
 });

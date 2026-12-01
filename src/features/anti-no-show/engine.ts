@@ -766,12 +766,14 @@ async function findConfirmation(supabase: Db, enrollment: EnrollmentRow): Promis
   return null;
 }
 
+/** Na recuperação só conta resposta posterior à abertura dela: um "confirmado" de antes da reunião não encerra. */
 async function hasReply(supabase: Db, enrollment: EnrollmentRow): Promise<boolean> {
+  const since = enrollment.phase === 'recovery' ? enrollment.recovery_opened_at ?? enrollment.booked_at : enrollment.booked_at;
   const res = (await from(supabase, 'interactions')
     .select('id')
     .eq('lead_id', enrollment.lead_id)
     .eq('type', 'replied')
-    .gte('created_at', enrollment.booked_at)
+    .gte('created_at', since)
     .limit(1)) as { data: Array<{ id: string }> | null; error: QueryError };
   if (res.error) throw new Error(res.error.message);
   return (res.data ?? []).length > 0;

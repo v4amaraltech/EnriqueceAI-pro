@@ -17,6 +17,9 @@ export interface LeadMessageMedia {
   mime?: string | null;
 }
 
+/** `skipped`: nada a gravar (flag desligada, log interno, sem id). `failed`: erro ao gravar. */
+export type RecordResult = 'inserted' | 'duplicate' | 'skipped' | 'failed';
+
 export interface LeadMessageDraft {
   orgId: string;
   leadId: string;
@@ -53,10 +56,11 @@ export function mediaMetadata(input: LeadMessageMedia | null | undefined): LeadM
 /**
  * Grava a conversa quando a flag da org está ligada. Não lança: falha aqui
  * não muda o envio nem a linha em interactions. Idempotente pelo id do provedor.
+ * O resultado diz o que houve; quem não precisa dele pode ignorar.
  */
-export async function recordLeadMessage(draft: LeadMessageDraft): Promise<void> {
+export async function recordLeadMessage(draft: LeadMessageDraft): Promise<RecordResult> {
   const providerMessageId = draft.providerMessageId.trim();
-  if (!providerMessageId || !draft.leadId || !draft.orgId) return;
+  if (!providerMessageId || !draft.leadId || !draft.orgId) return 'skipped';
   // body_text sempre resolvido: texto do provedor ou HTML convertido. O HTML fica como veio.
   const bodyText = resolveLeadMessageBodyText({
     bodyText: draft.bodyText,
@@ -64,9 +68,10 @@ export async function recordLeadMessage(draft: LeadMessageDraft): Promise<void> 
     channel: draft.channel,
     direction: draft.direction,
   });
-  if (isInternalChannelLog(null, bodyText) || isInternalChannelLog(null, draft.bodyHtml)) return;
+  if (isInternalChannelLog(null, bodyText) || isInternalChannelLog(null, draft.bodyHtml)) return 'skipped';
+  let result: RecordResult = 'failed';
   try {
-    if (!(await isLeadMessagesCaptureEnabled(draft.orgId))) return;
+    if (!(await isLeadMessagesCaptureEnabled(draft.orgId))) return 'skipped';
     const db = createServiceRoleClient();
     const { data: prior } = (await from(db, 'lead_messages')
       .select('id')
@@ -75,7 +80,7 @@ export async function recordLeadMessage(draft: LeadMessageDraft): Promise<void> 
       .eq('provider_message_id', providerMessageId)
       .limit(1)
       .maybeSingle()) as { data: { id: string } | null };
-    if (prior) return;
+    if (prior) return 'duplicate';
     const occurredAt = draft.occurredAt ?? new Date().toISOString();
     const { error } = await from(db, 'lead_messages').upsert(
       {
@@ -103,16 +108,17 @@ export async function recordLeadMessage(draft: LeadMessageDraft): Promise<void> 
     );
     if (error) {
       console.error('[lead-messages] captura falhou:', error.message);
-      return;
+      return result;
     }
-    if (!draft.status) return;
+    result = 'inserted';
+    if (!draft.status) return result;
     const { data: row } = (await from(db, 'lead_messages')
       .select('id')
       .eq('org_id', draft.orgId)
       .eq('provider', draft.provider)
       .eq('provider_message_id', providerMessageId)
       .maybeSingle()) as { data: { id: string } | null };
-    if (!row) return;
+    if (!row) return result;
     await recordLeadMessageStatus({
       orgId: draft.orgId,
       messageId: row.id,
@@ -122,6 +128,7 @@ export async function recordLeadMessage(draft: LeadMessageDraft): Promise<void> 
   } catch (err) {
     console.error('[lead-messages] captura falhou:', err instanceof Error ? err.message : err);
   }
+  return result;
 }
 
 export async function recordLeadMessageStatus(input: {
