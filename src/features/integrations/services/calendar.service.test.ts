@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_MEETING_INVITE_DESCRIPTION } from '../meeting-invite-description';
-import { CalendarEventGoneError, checkFreeBusy, createCalendarEvent, queryFreeBusy, updateCalendarEvent } from './calendar.service';
+import { CalendarEventGoneError, checkFreeBusy, createCalendarEvent, deleteCalendarEvent, queryFreeBusy, updateCalendarEvent } from './calendar.service';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -283,6 +283,65 @@ describe('calendar.service', () => {
 
       expect(calendars['closer@firma.com']?.errors?.[0]?.reason).toBe('notFound');
       expect(calendars['closer@firma.com']?.busy ?? []).toEqual([]);
+    });
+  });
+
+  describe('sendUpdates e notFoundOk (retorno agendado sem convidar ninguém)', () => {
+    const gcalEvent = {
+      id: 'ret1', htmlLink: 'https://calendar.google.com/event/1', status: 'confirmed', summary: 'Ligação: Empresa',
+      start: { dateTime: '2026-12-02T10:00:00-03:00' }, end: { dateTime: '2026-12-02T10:15:00-03:00' },
+    };
+    const base = { title: 'Ligação: Empresa', startTime: '2026-12-02T13:00:00Z', endTime: '2026-12-02T13:15:00Z' };
+    const urlOf = (call = 0) => String(mockFetch.mock.calls[call]![0]);
+
+    it('criar: sem sendUpdates mantém o comportamento antigo (all), inclusive com Meet', async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => gcalEvent });
+      await createCalendarEvent(mockConnection, { ...base, attendeeEmails: ['lead@example.com'] });
+      expect(urlOf(0)).toContain('?sendUpdates=all');
+      await createCalendarEvent(mockConnection, { ...base, generateMeetLink: true });
+      expect(urlOf(1)).toContain('?conferenceDataVersion=1&sendUpdates=all');
+    });
+
+    it('criar: sendUpdates none vai na URL (e o evento não leva convidados quando não há attendeeEmails)', async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => gcalEvent });
+      await createCalendarEvent(mockConnection, { ...base, sendUpdates: 'none', eventId: 'ret0123456789abcdef' });
+      expect(urlOf(0)).toContain('?sendUpdates=none');
+      expect(urlOf(0)).not.toContain('sendUpdates=all');
+      const body = JSON.parse((mockFetch.mock.calls[0]![1] as { body: string }).body) as Record<string, unknown>;
+      expect(body.attendees).toBeUndefined();
+      expect(body.id).toBe('ret0123456789abcdef');
+    });
+
+    it('atualizar: padrão all; none quando pedido', async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => gcalEvent });
+      await updateCalendarEvent(mockConnection, 'ret1', base);
+      expect(urlOf(0)).toContain('?sendUpdates=all');
+      await updateCalendarEvent(mockConnection, 'ret1', { ...base, sendUpdates: 'none' });
+      expect(urlOf(1)).toContain('?sendUpdates=none');
+    });
+
+    it('apagar: padrão all (chamada de 2 argumentos como a da reunião) e none quando pedido', async () => {
+      mockFetch.mockResolvedValue({ ok: true, status: 204 });
+      await deleteCalendarEvent(mockConnection, 'evt-1');
+      expect(urlOf(0)).toContain('?sendUpdates=all');
+      expect(mockFetch.mock.calls[0]![1]).toMatchObject({ method: 'DELETE' });
+      await deleteCalendarEvent(mockConnection, 'evt-1', { sendUpdates: 'none' });
+      expect(urlOf(1)).toContain('?sendUpdates=none');
+    });
+
+    it('apagar: 404 é erro por padrão (como antes) e sucesso com notFoundOk; 410 sempre sucesso; outros erros continuam erro', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 404, text: async () => 'Not Found' });
+      await expect(deleteCalendarEvent(mockConnection, 'evt-1')).rejects.toThrow('Erro ao excluir evento');
+      await expect(deleteCalendarEvent(mockConnection, 'evt-1', { sendUpdates: 'none' })).rejects.toThrow('Erro ao excluir evento');
+      await expect(deleteCalendarEvent(mockConnection, 'evt-1', { notFoundOk: true })).resolves.toBeUndefined();
+
+      mockFetch.mockResolvedValue({ ok: false, status: 410, text: async () => 'Gone' });
+      await expect(deleteCalendarEvent(mockConnection, 'evt-1')).resolves.toBeUndefined();
+
+      mockFetch.mockResolvedValue({ ok: false, status: 500, text: async () => 'boom' });
+      await expect(deleteCalendarEvent(mockConnection, 'evt-1', { notFoundOk: true })).rejects.toThrow('Erro ao excluir evento');
+      mockFetch.mockResolvedValue({ ok: false, status: 403, text: async () => 'forbidden' });
+      await expect(deleteCalendarEvent(mockConnection, 'evt-1', { notFoundOk: true })).rejects.toThrow('Erro ao excluir evento');
     });
   });
 });
