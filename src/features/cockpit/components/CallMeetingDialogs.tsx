@@ -102,6 +102,11 @@ interface WeekDialogProps {
   onOpenChange: (open: boolean) => void;
   preview?: SchedulingPreview;
   onChoose: (choice: MeetingChoice) => void;
+  /** Sugestão tirada da ligação (AAAA-MM-DD e HH:mm em São Paulo). Pode chegar depois de aberto. */
+  initialDate?: string | null;
+  initialTime?: string | null;
+  /** Início da ligação de onde veio a sugestão (ISO). */
+  sourceCallAt?: string | null;
 }
 
 const AVATAR_TONES = [
@@ -128,10 +133,16 @@ function mapCloser(row: { id: string; name: string; email: string }): MeetingClo
   return { id: row.id, name: row.name, email: row.email };
 }
 
-export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose }: WeekDialogProps) {
+export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose, initialDate, initialTime, sourceCallAt }: WeekDialogProps) {
   const clock = useMemo(() => preview?.now ?? new Date(), [preview]);
   const [filter, setFilter] = useState<'all' | 'closers'>('closers');
-  const [weekStart, setWeekStart] = useState(() => startOfWorkWeek(preview?.now ?? new Date()));
+  const [navigatedWeek, setNavigatedWeek] = useState<Date | null>(null);
+  /** O SDR já mexeu na grade: a sugestão da ligação não manda mais nada. */
+  const [ownChoice, setOwnChoice] = useState(false);
+  const suggestedDate = ownChoice ? null : (initialDate ?? null);
+  const suggestedWeek = suggestedDate ? startOfWorkWeek(new Date(`${suggestedDate}T12:00:00-03:00`)).getTime() : null;
+  const weekTime = navigatedWeek?.getTime() ?? suggestedWeek ?? startOfWorkWeek(clock).getTime();
+  const weekStart = useMemo(() => new Date(weekTime), [weekTime]);
   const [liveAll, setLiveAll] = useState<MeetingCloser[]>([]);
   const [liveSchedulable, setLiveSchedulable] = useState<MeetingCloser[]>([]);
   const [liveView, setLiveView] = useState<{ key: string; grid: CloserGrid; note: string | null; needsReconnectForTitles: boolean } | null>(null);
@@ -213,7 +224,15 @@ export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose }:
     () => buildCloserWeekSlots(weekStart, { ...grid, now: clock }),
     [weekStart, grid, clock],
   );
-  const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) ?? null;
+  const suggestedSlot = suggestedDate && initialTime
+    ? (slots.find((slot) => {
+        const wall = formatBrtWallClock(slot.start);
+        return wall.date === suggestedDate && wall.time === initialTime;
+      }) ?? null)
+    : null;
+  // Só pré-seleciona horário livre de verdade; ocupado fica destacado e com aviso.
+  const preselectedId = suggestedSlot && slotSelectable(suggestedSlot) && !slotNeedsOverlapConfirm(suggestedSlot) ? suggestedSlot.id : null;
+  const selectedSlot = slots.find((slot) => slot.id === (selectedSlotId ?? preselectedId)) ?? null;
   const chosenSlot = selectedSlot
     && slotSelectable(selectedSlot)
     && (!slotNeedsOverlapConfirm(selectedSlot) || overlapConfirmedId === selectedSlot.id)
@@ -227,6 +246,34 @@ export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose }:
     return { dayIndex, label: weekdayLabel(dayIndex), date: sample ? formatBrtWallClock(sample.start).dayMonth.slice(0, 2) : '' };
   });
 
+  const suggestionNote = !suggestedDate
+    ? null
+    : !initialTime
+      ? 'A ligação citou o dia, sem horário: escolha na grade.'
+      : !suggestedSlot
+        ? `O horário dito (${initialTime}) não está na grade: escolha outro.`
+        : !selectedCloser
+          ? 'Escolha um closer para ver se o horário está livre.'
+          : preselectedId
+            ? 'Horário livre: já marcado.'
+            : availabilityNote
+              ? 'Ainda sem confirmar a agenda deste closer: nada foi marcado.'
+              : 'Atenção: o horário dito está ocupado ou não pode ser marcado. Nada foi marcado.';
+  const suggestionWhen = suggestedDate ? `${suggestedDate.slice(8)}/${suggestedDate.slice(5, 7)}${initialTime ? ` às ${initialTime}` : ''}` : '';
+
+  function moveWeek(days: number) {
+    setNavigatedWeek(addDays(weekStart, days));
+    setOwnChoice(true);
+    setSelectedSlotId(null);
+    setOverlapConfirmedId(null);
+  }
+
+  /** Fixa a semana na tela antes de largar a sugestão. */
+  function takeOver() {
+    setNavigatedWeek(weekStart);
+    setOwnChoice(true);
+  }
+
   function applyFilter(next: 'all' | 'closers', openList = false) {
     setFilter(next);
     setListOpen(openList);
@@ -235,6 +282,7 @@ export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose }:
   }
 
   function clearSelection() {
+    takeOver();
     setSelectedSlotId(null);
     setOverlapConfirmedId(null);
     setSelectedCloserId(null);
@@ -242,6 +290,7 @@ export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose }:
 
   function selectSlot(slot: WeekSlot) {
     if (!slotSelectable(slot)) return;
+    takeOver();
     if (slotNeedsOverlapConfirm(slot)) {
       setPendingOverlap(slot);
       return;
@@ -287,10 +336,10 @@ export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose }:
         </DialogHeader>
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-3">
           <div className="flex min-w-0 items-center gap-2 text-sm">
-            <button type="button" className="text-muted-foreground hover:text-foreground rounded-md p-1" aria-label="Semana anterior" onClick={() => { setWeekStart((current) => addDays(current, -7)); setSelectedSlotId(null); setOverlapConfirmedId(null); }}>
+            <button type="button" className="text-muted-foreground hover:text-foreground rounded-md p-1" aria-label="Semana anterior" onClick={() => moveWeek(-7)}>
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <button type="button" className="text-muted-foreground hover:text-foreground rounded-md p-1" aria-label="Próxima semana" onClick={() => { setWeekStart((current) => addDays(current, 7)); setSelectedSlotId(null); setOverlapConfirmedId(null); }}>
+            <button type="button" className="text-muted-foreground hover:text-foreground rounded-md p-1" aria-label="Próxima semana" onClick={() => moveWeek(7)}>
               <ChevronRight className="h-4 w-4" />
             </button>
             <p className="truncate">{formatWeekRange(weekStart)}</p>
@@ -362,6 +411,11 @@ export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose }:
           </div>
         </div>
         {availabilityNote && <p className="px-6 pb-2 text-xs text-amber-700">{availabilityNote}</p>}
+        {suggestionNote && (
+          <p className="mx-6 mb-2 rounded-md border border-dashed px-3 py-1.5 text-xs" role="status" data-testid="meeting-prefill-note">
+            <span className="font-semibold">Preenchido pela IA — confira</span> · dito na ligação{sourceCallLabel(sourceCallAt)}: {suggestionWhen}. {suggestionNote}
+          </p>
+        )}
         {needsReconnectForTitles && (
           <p className="px-6 pb-2 text-xs text-amber-700" data-testid="reconnect-for-titles">{RECONNECT_FOR_TITLES_NOTE}</p>
         )}
@@ -384,6 +438,7 @@ export function CallMeetingWeekDialog({ open, onOpenChange, preview, onChoose }:
                 hour={hour}
                 slots={slots.filter((slot) => slot.hour === hour)}
                 selectedId={chosenSlot?.id ?? null}
+                suggestedId={suggestedSlot?.id ?? null}
                 onSelect={selectSlot}
               />
             ))}
@@ -452,7 +507,7 @@ function Avatar({ id, name }: { id: string; name: string }) {
   );
 }
 
-function HourRow({ hour, slots, selectedId, onSelect }: { hour: number; slots: WeekSlot[]; selectedId: string | null; onSelect: (slot: WeekSlot) => void }) {
+function HourRow({ hour, slots, selectedId, suggestedId, onSelect }: { hour: number; slots: WeekSlot[]; selectedId: string | null; suggestedId: string | null; onSelect: (slot: WeekSlot) => void }) {
   return (
     <>
       <div className="text-muted-foreground pt-2 text-right text-[11px] tabular-nums">{String(hour).padStart(2, '0')}:00</div>
@@ -474,6 +529,7 @@ function HourRow({ hour, slots, selectedId, onSelect }: { hour: number; slots: W
             aria-label={title ? `${time}, ocupado: ${title}${extra > 0 ? ` e mais ${extra}` : ''}` : undefined}
             data-testid={`slot-${slot.dayIndex}-${slot.hour}`}
             data-busy-source={slot.busySource}
+            data-suggested={slot.id === suggestedId ? 'true' : undefined}
             onClick={() => onSelect(slot)}
             className={cn(
               'flex h-full min-h-16 min-w-0 flex-col items-start gap-1 overflow-hidden rounded-md border px-2 py-1.5 text-left',
@@ -484,6 +540,7 @@ function HourRow({ hour, slots, selectedId, onSelect }: { hour: number; slots: W
               slot.past && slot.state !== 'busy' && 'bg-muted/50 border-transparent opacity-60',
               selectable && !overlapSelectable && !selected && 'bg-background border-border hover:border-foreground/30',
               selected && 'bg-foreground text-background border-foreground',
+              slot.id === suggestedId && !selected && 'ring-2 ring-amber-500',
             )}
           >
             <span className={cn('text-[11px] tabular-nums', selected ? 'text-background/70' : 'text-muted-foreground')}>{time}</span>
@@ -521,12 +578,17 @@ interface ConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   onScheduled: () => void;
   preview?: SchedulingPreview;
+  /** E-mail dito na ligação. Vai só no convite; nunca grava no cadastro. */
+  spokenEmail?: string | null;
+  sourceCallAt?: string | null;
 }
 
-export function CallMeetingConfirmDialog({ open, choice, leadId, leadName, leadEmail, onOpenChange, onScheduled, preview }: ConfirmDialogProps) {
+export function CallMeetingConfirmDialog({ open, choice, leadId, leadName, leadEmail, spokenEmail, sourceCallAt, onOpenChange, onScheduled, preview }: ConfirmDialogProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const inFlight = useRef(false);
+  /** Nunca vem marcado: o e-mail dito só entra no convite se o SDR marcar. */
+  const [useSpoken, setUseSpoken] = useState(false);
   const [title, setTitle] = useState(`V4 Company + ${leadName}`);
   const [description, setDescription] = useState(DEFAULT_MEETING_INVITE_DESCRIPTION);
   const [faturamento, setFaturamento] = useState(preview ? 'R$ 1.500.000,00' : '');
@@ -563,13 +625,17 @@ export function CallMeetingConfirmDialog({ open, choice, leadId, leadName, leadE
     if (!open) inFlight.current = false;
   }, [open]);
 
+  const offeredEmail = spokenEmail && spokenEmail.toLowerCase() !== leadEmail?.trim().toLowerCase() ? spokenEmail : null;
+  const spokenChosen = Boolean(offeredEmail) && useSpoken;
+  const inviteEmail = spokenChosen ? offeredEmail : leadEmail;
+
   if (!choice || !closer) return null;
   const wall = formatBrtWallClock(choice.start);
   const options = closerOptions.some((item) => item.id === closer.id) ? closerOptions : [closer, ...closerOptions];
   const participants = [
     { role: 'Closer', roleLabel: 'responsável', name: closer.name, email: closer.email },
     { role: 'Organizador', roleLabel: 'organizador', name: organizerEmail || 'Você', email: organizerEmail },
-    { role: 'Lead', roleLabel: 'lead', name: leadName, email: leadEmail ?? '' },
+    { role: 'Lead', roleLabel: 'lead', name: leadName, email: inviteEmail ?? '' },
   ];
 
   function submit() {
@@ -583,7 +649,7 @@ export function CallMeetingConfirmDialog({ open, choice, leadId, leadName, leadE
       toast.error(`Preencha os campos obrigatórios antes de agendar: ${missing.map((field) => field.label).join(', ')}`);
       return;
     }
-    const emails = [leadEmail, closer.email, organizerEmail].map((email) => email?.trim() ?? '').filter(Boolean);
+    const emails = [inviteEmail, closer.email, organizerEmail].map((email) => email?.trim() ?? '').filter(Boolean);
     const eventInput = {
       title: title.trim() || `V4 Company + ${leadName}`,
       description,
@@ -710,6 +776,15 @@ export function CallMeetingConfirmDialog({ open, choice, leadId, leadName, leadE
                 ))}
               </ul>
             </section>
+            {offeredEmail && (
+              <div className="rounded-md border border-dashed px-3 py-2 text-xs" data-testid="spoken-email">
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-0.5" checked={spokenChosen} onChange={(event) => setUseSpoken(event.target.checked)} />
+                  <span className="break-all">E-mail dito na ligação{sourceCallLabel(sourceCallAt)}: {offeredEmail} — usar este</span>
+                </label>
+                <p className="text-muted-foreground mt-1">Preenchido pela IA — confira. Vai só no convite; o cadastro não muda.</p>
+              </div>
+            )}
             <label className="text-muted-foreground flex items-center gap-2 text-xs">
               <input type="checkbox" checked={generateMeetLink} onChange={(event) => setGenerateMeetLink(event.target.checked)} />
               <Video className="h-3.5 w-3.5" />
@@ -735,6 +810,13 @@ export function CallMeetingConfirmDialog({ open, choice, leadId, leadName, leadE
       )}
     </>
   );
+}
+
+/** " de 02/12 às 13:50" (São Paulo). */
+function sourceCallLabel(callAt: string | null | undefined): string {
+  if (!callAt || Number.isNaN(Date.parse(callAt))) return '';
+  const wall = formatBrtWallClock(new Date(callAt));
+  return ` de ${wall.dayMonth} às ${wall.time}`;
 }
 
 function wallIso(date: Date): string {

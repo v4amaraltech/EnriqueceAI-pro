@@ -384,6 +384,7 @@ export function TasksTab({ initialActivities, progress, autoSend, isOwn, dialerP
           previewOnly={previewOnly}
           leadCardEnabled={leadCardEnabled}
           cardNow={cardNow}
+          meetingPrefill
         />
       )}
 
