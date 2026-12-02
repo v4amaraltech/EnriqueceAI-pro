@@ -6,6 +6,7 @@ import { checkManualSend } from '@/features/contact-holds/services/manual-send-g
 
 import { FOLLOWUP_MESSAGES, type FollowupDraftResult } from '../followup-draft.types';
 
+import { type FakeCallsOptions, touch, withCallUpdates } from './followup-draft.fake-calls';
 import { type FollowupDeps, markFollowupDraftCopied, readFollowupDraft, writeFollowupDraft } from './followup-draft.service';
 
 vi.mock('@/features/contact-holds/services/manual-send-guard', () => ({ checkManualSend: vi.fn() }));
@@ -29,10 +30,10 @@ interface Setup {
   isManager?: boolean;
   /** Tabela cuja leitura falha. */
   broken?: string;
-  rpcFails?: boolean;
+  writeFails?: boolean;
 }
 
-function setup({ call = {}, lead = {}, qualification, transcript, userId = 'sdr-1', isManager = false, broken, rpcFails }: Setup = {}) {
+function setup({ call = {}, lead = {}, qualification, transcript, userId = 'sdr-1', isManager = false, broken, writeFails }: Setup = {}) {
   const callRow: Row = {
     id: CALL,
     org_id: 'org-1',
@@ -48,6 +49,7 @@ function setup({ call = {}, lead = {}, qualification, transcript, userId = 'sdr-
     transcription: null,
     transcription_status: 'completed',
     metadata: null,
+    updated_at: 'v0',
     ...call,
   };
   const fake = createFakeSupabase({
@@ -74,15 +76,12 @@ function setup({ call = {}, lead = {}, qualification, transcript, userId = 'sdr-
     call_transcripts_v2: transcript ? [{ org_id: 'org-1', call_id: CALL, provider: 'assemblyai', status: 'completed', text: transcript }] : [],
   });
   const base = fake.client as unknown as { from: (t: string) => Record<string, unknown> };
-  const rpc = vi.fn(async (_fn: string, args: { p_patch: Row }) => {
-    if (rpcFails) return { data: null, error: { message: 'falhou' } };
-    callRow.metadata = { ...((callRow.metadata as Row) ?? {}), ...args.p_patch };
-    return { data: true, error: null };
-  });
+  const writes = vi.fn();
+  const options: FakeCallsOptions = { fails: writeFails };
   const client = {
-    rpc,
     from: (table: string) => {
       const builder = base.from(table);
+      if (table === 'calls') withCallUpdates(builder, callRow, options, writes);
       if (table === broken) {
         const failure = { data: null, error: { message: 'falhou' } };
         builder.maybeSingle = () => Promise.resolve(failure);
@@ -93,7 +92,7 @@ function setup({ call = {}, lead = {}, qualification, transcript, userId = 'sdr-
   } as never;
   const deps: FollowupDeps = { supabase: client, db: client, actor: { orgId: 'org-1', userId, isManager }, sdrFirstName: 'Vendedor', now: () => new Date('2026-12-02T15:00:00Z') };
   const record = () => (callRow.metadata as { followup_draft?: Row } | null)?.followup_draft;
-  return { deps, record, rpc, callRow };
+  return { deps, record, writes, callRow, options };
 }
 
 const allow = () => vi.mocked(checkManualSend).mockResolvedValue({ status: 'allow' });
@@ -156,11 +155,11 @@ describe('follow-up da ligação', () => {
 
   it('contato bloqueado nos dois canais: não chama a IA nem grava', async () => {
     blockChannels('whatsapp', 'email');
-    const { deps, rpc } = setup();
+    const { deps, writes } = setup();
 
     expect(await writeFollowupDraft(deps, CALL, false)).toEqual({ status: 'blocked', message: FOLLOWUP_MESSAGES.blocked });
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(rpc).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
   });
 
   it('e-mail descadastrado: só WhatsApp, e a IA nem recebe o pedido de e-mail', async () => {
@@ -256,7 +255,7 @@ describe('follow-up da ligação', () => {
     expect(prompt()).not.toContain('Cargo do contato');
   });
 
-  it('devolve o salvo sem chamar a IA de novo e limita "Escrever de novo" a 2', async () => {
+  it('devolve o salvo sem chamar a IA de novo e limita a 3 tentativas por ligação', async () => {
     const { deps, record } = setup();
     await writeFollowupDraft(deps, CALL, false);
     await writeFollowupDraft(deps, CALL, false);
@@ -268,7 +267,8 @@ describe('follow-up da ligação', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(last).toMatchObject({ status: 'ready', regenerationsLeft: 0 });
-    expect(record()).toMatchObject({ regenerations: 2, tokens_in: 300, tokens_out: 120 });
+    expect(last).toMatchObject({ warning: FOLLOWUP_MESSAGES.limit });
+    expect(record()).toMatchObject({ attempts: 3, regenerations: 2, tokens_in: 300, tokens_out: 120 });
   });
 
   it('resposta inválida: mensagem clara, grava só o erro e os tokens', async () => {
@@ -279,12 +279,12 @@ describe('follow-up da ligação', () => {
     expect(record()).toMatchObject({ whatsapp: null, email: null, tokens_in: 100, error: 'resposta não é JSON' });
   });
 
-  it('"Escrever de novo" que falha mantém o rascunho e não gasta uma tentativa', async () => {
+  it('"Escrever de novo" que falha mantém o rascunho e gasta uma tentativa', async () => {
     const { deps } = setup();
     await writeFollowupDraft(deps, CALL, false);
     fetchMock.mockRejectedValue(new Error('tempo esgotado'));
 
-    expect(await writeFollowupDraft(deps, CALL, true)).toMatchObject({ status: 'ready', whatsapp: GOOD.whatsapp, regenerationsLeft: 2, warning: FOLLOWUP_MESSAGES.aiFailed });
+    expect(await writeFollowupDraft(deps, CALL, true)).toMatchObject({ status: 'ready', whatsapp: GOOD.whatsapp, regenerationsLeft: 1, warning: FOLLOWUP_MESSAGES.aiFailed });
   });
 
   it.each([
@@ -303,8 +303,146 @@ describe('follow-up da ligação', () => {
     expect(record()?.copied).toEqual({ whatsapp_at: '2026-12-02T15:00:00.000Z' });
   });
 
-  it('se não conseguir salvar, não entrega o rascunho', async () => {
-    const { deps } = setup({ rpcFails: true });
+  it.each([
+    ['falha da IA', () => fetchMock.mockRejectedValue(new Error('tempo esgotado'))],
+    ['resposta recusada', () => reply('não sei')],
+  ])('%s conta: na terceira avisa o limite e não chama mais a IA', async (_name, arrange) => {
+    arrange();
+    const { deps, record } = setup();
+
+    expect(status(await writeFollowupDraft(deps, CALL, false))).toBe('error');
+    expect(status(await writeFollowupDraft(deps, CALL, false))).toBe('error');
+    const limit = { status: 'limit', message: FOLLOWUP_MESSAGES.limit };
+    expect(await writeFollowupDraft(deps, CALL, false)).toEqual(limit);
+    expect(await writeFollowupDraft(deps, CALL, true)).toEqual(limit);
+    expect(await readFollowupDraft(deps, CALL)).toEqual(limit);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(record()).toMatchObject({ attempts: 3, pending: null });
+  });
+
+  it('terceira tentativa que falha com rascunho salvo: mantém o texto e avisa o limite', async () => {
+    const { deps } = setup();
+    await writeFollowupDraft(deps, CALL, false);
+    fetchMock.mockRejectedValue(new Error('tempo esgotado'));
+    await writeFollowupDraft(deps, CALL, true);
+
+    expect(await writeFollowupDraft(deps, CALL, true)).toMatchObject({ status: 'ready', whatsapp: GOOD.whatsapp, regenerationsLeft: 0, warning: FOLLOWUP_MESSAGES.limit });
+  });
+
+  it.each([
+    ['rascunho de antes do teto', { whatsapp: 'x', regenerations: 2 }, 'ready'],
+    ['só erro antigo', { error: 'x' }, 'ready'],
+  ])('registro sem contagem (%s) conta o que dá para saber', async (name, old, expected) => {
+    const { deps } = setup({ call: { metadata: { followup_draft: old } } });
+
+    const result = await writeFollowupDraft(deps, CALL, true);
+
+    expect(result.status).toBe(expected);
+    expect(result).toMatchObject({ regenerationsLeft: name === 'só erro antigo' ? 1 : 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(name === 'só erro antigo' ? 1 : 0);
+  });
+
+  it('a tentativa é contada antes de chamar a IA', async () => {
+    const { deps, record } = setup();
+    let seen: unknown;
+    fetchMock.mockImplementation(async () => {
+      seen = structuredClone(record());
+      throw new Error('queda no meio');
+    });
+
+    await writeFollowupDraft(deps, CALL, false);
+
+    expect(seen).toMatchObject({ attempts: 1, pending: { since: '2026-12-02T15:00:00.000Z' } });
+  });
+
+  it('dois pedidos ao mesmo tempo: só um chama a IA', async () => {
+    const { deps, record } = setup();
+
+    const results = await Promise.all([writeFollowupDraft(deps, CALL, false), writeFollowupDraft(deps, CALL, false)]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(results.map(status).sort()).toEqual(['not_ready', 'ready']);
+    expect(results).toContainEqual({ status: 'not_ready', message: FOLLOWUP_MESSAGES.busy });
+    expect(record()).toMatchObject({ attempts: 1, pending: null });
+  });
+
+  it.each([
+    ['recente: espera', '2026-12-02T14:59:30.000Z', 0],
+    ['vencida: pode tentar', '2026-12-02T14:58:00.000Z', 1],
+  ])('reserva %s', async (_name, since, calls) => {
+    const { deps } = setup({ call: { metadata: { followup_draft: { attempts: 1, pending: { id: 'outro', since } } } } });
+
+    await writeFollowupDraft(deps, CALL, false);
+
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
+  });
+
+  it('não conseguiu reservar: não chama a IA', async () => {
+    const { deps } = setup({ writeFails: true });
+
+    expect(await writeFollowupDraft(deps, CALL, false)).toEqual({ status: 'error', message: FOLLOWUP_MESSAGES.saveFailed });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('outro escritor no meio da gravação: relê e não apaga a chave dele', async () => {
+    const { deps, callRow, options, record } = setup();
+    let once = true;
+    options.beforeUpdate = () => {
+      if (!once) return;
+      once = false;
+      callRow.metadata = { audio_stats: 1 };
+      touch(callRow);
+    };
+
+    expect(status(await writeFollowupDraft(deps, CALL, false))).toBe('ready');
+    expect((callRow.metadata as Row).audio_stats).toBe(1);
+    expect(record()?.attempts).toBe(1);
+  });
+
+  it('copiar muda só "copied": não desfaz um rascunho reescrito no meio', async () => {
+    const { deps, callRow, options, record } = setup();
+    await writeFollowupDraft(deps, CALL, false);
+    let once = true;
+    options.beforeUpdate = () => {
+      if (!once) return;
+      once = false;
+      callRow.metadata = { followup_draft: { ...record(), whatsapp: 'texto reescrito', attempts: 2 } };
+      touch(callRow);
+    };
+
+    expect(await markFollowupDraftCopied(deps, CALL, 'whatsapp')).toBe(true);
+
+    expect(record()).toMatchObject({ whatsapp: 'texto reescrito', attempts: 2, copied: { whatsapp_at: '2026-12-02T15:00:00.000Z' } });
+  });
+
+  it.each([
+    ['sem telefone', { call: { destination: '' }, lead: { telefone: null } }, 'whatsapp', 'email'],
+    ['sem e-mail', { lead: { email: '  ' } }, 'email', 'whatsapp'],
+  ])('%s: não gera esse canal', async (_name, options, missing, other) => {
+    const { deps } = setup(options);
+
+    const result = await writeFollowupDraft(deps, CALL, false);
+
+    expect(result).toMatchObject({ status: 'ready', [missing]: null, blocked: { [missing]: 'no_destination' } });
+    expect(prompt()).not.toContain(`"${missing}":`);
+    expect(prompt()).toContain(`"${other}":`);
+    expect(vi.mocked(checkManualSend).mock.calls.map(([i]) => i.channel)).not.toContain(missing);
+  });
+
+  it('sem telefone e sem e-mail: não chama a IA nem gasta tentativa', async () => {
+    const { deps, writes } = setup({ call: { destination: null }, lead: { telefone: '', email: null } });
+
+    expect(await writeFollowupDraft(deps, CALL, false)).toEqual({ status: 'blocked', message: FOLLOWUP_MESSAGES.noDestination });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('se não conseguir salvar o resultado, não entrega o rascunho', async () => {
+    const { deps, options } = setup();
+    fetchMock.mockImplementation(async () => {
+      options.fails = true;
+      return { ok: true, json: async () => ({ content: [{ type: 'text', text: JSON.stringify(GOOD) }] }) };
+    });
 
     expect(await writeFollowupDraft(deps, CALL, false)).toEqual({ status: 'error', message: FOLLOWUP_MESSAGES.saveFailed });
   });
@@ -322,10 +460,10 @@ describe('follow-up da ligação', () => {
   });
 
   it('não registra cópia sem rascunho nem de ligação alheia', async () => {
-    const { deps, rpc } = setup();
+    const { deps, writes } = setup();
 
     expect(await markFollowupDraftCopied(deps, CALL, 'whatsapp')).toBe(false);
     expect(await markFollowupDraftCopied({ ...deps, actor: { orgId: 'org-1', userId: 'sdr-2', isManager: false } }, CALL, 'whatsapp')).toBe(false);
-    expect(rpc).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,7 @@ import { createFakeSupabase } from '@tests/mocks/postgrest-table';
 
 import { FOLLOWUP_MESSAGES } from '@/features/cockpit/followup-draft.types';
 import { checkManualSend } from '@/features/contact-holds/services/manual-send-guard';
+import { withCallUpdates } from '@/features/cockpit/services/followup-draft.fake-calls';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 
@@ -26,7 +27,7 @@ function database({ users = ['user-1'], owner = 'user-1' } = {}) {
   const call: Row = {
     id: CALL, org_id: 'org-1', user_id: owner, lead_id: 'lead-1', contact_id: null, destination: '011900000000', status: 'significant',
     answered_at: '2026-12-02T13:00:00Z', duration_seconds: 120, sdr_disposition: 'relevant_conversation', notes: 'ligar 11 90000-0000',
-    transcription: null, transcription_status: 'completed', metadata: null,
+    transcription: null, transcription_status: 'completed', metadata: null, updated_at: 'v0',
   };
   const fake = createFakeSupabase({
     app_flags: [{ key: 'followup_draft_v1', enabled: false, allow_org_ids: ['org-1'], allow_user_ids: users }],
@@ -34,13 +35,9 @@ function database({ users = ['user-1'], owner = 'user-1' } = {}) {
     leads: [{ id: 'lead-1', org_id: 'org-1', nome_fantasia: 'Empresa Fictícia', razao_social: null, first_name: 'Pessoa', job_title: null, segmento: null, email: 'contato@exemplo.test', telefone: '(11) 3000-0000', deleted_at: null }],
     call_qualifications: [{ org_id: 'org-1', call_id: CALL, provider: 'jev', status: 'completed', summary: 'Pediu material no contato@exemplo.test.', next_step_suggestion: null, interest: null, objections: null }],
   });
-  const base = fake.client as unknown as { from: (t: string) => unknown };
+  const base = fake.client as unknown as { from: (t: string) => Record<string, unknown> };
   const client = {
-    from: vi.fn((t: string) => base.from(t)),
-    rpc: vi.fn(async (_f: string, args: { p_patch: Row }) => {
-      call.metadata = { ...((call.metadata as Row) ?? {}), ...args.p_patch };
-      return { data: true, error: null };
-    }),
+    from: vi.fn((t: string) => (t === 'calls' ? withCallUpdates(base.from(t), call, {}, () => {}) : base.from(t))),
     auth: { getUser: async () => ({ data: { user: { user_metadata: { full_name: 'Vendedor Fictício' } } } }) },
   };
   vi.mocked(createServiceRoleClient).mockReturnValue(client as never);
