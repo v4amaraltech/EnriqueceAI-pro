@@ -71,6 +71,17 @@ export function ImportReport({ result, onReset }: ImportReportProps) {
         </AlertDescription>
       </Alert>
 
+      {(result.notices?.length ?? 0) > 0 && (
+        <ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400" data-testid="import-notices">
+          {result.notices?.map((notice) => (
+            <li key={notice} className="flex items-start gap-1.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              {notice}
+            </li>
+          ))}
+        </ul>
+      )}
+
       {result.warnings.length > 0 && (
         <div className="space-y-2">
           <h3 className="flex items-center gap-1.5 text-sm font-medium">
