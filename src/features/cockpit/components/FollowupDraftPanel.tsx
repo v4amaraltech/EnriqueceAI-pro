@@ -21,6 +21,7 @@ interface Props {
 const CHANNEL_LABEL: Record<FollowupChannel, string> = { whatsapp: 'WhatsApp', email: 'E-mail' };
 
 function blockedText(channel: FollowupChannel, reason: FollowupBlockReason): string {
+  if (reason === 'no_destination') return channel === 'email' ? 'Sem e-mail no cadastro: sem rascunho de e-mail.' : 'Sem telefone: sem rascunho de WhatsApp.';
   if (reason === 'email_suppressed') return 'E-mail descadastrado: sem rascunho de e-mail.';
   return `${CHANNEL_LABEL[channel]} bloqueado para este contato: sem rascunho de ${CHANNEL_LABEL[channel]}.`;
 }

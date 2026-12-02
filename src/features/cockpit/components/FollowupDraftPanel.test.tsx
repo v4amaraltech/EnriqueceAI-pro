@@ -127,4 +127,22 @@ describe('FollowupDraftPanel', () => {
     expect(await screen.findByText(FOLLOWUP_MESSAGES.blocked)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
+
+  it('limite atingido sem rascunho: mostra o aviso e nenhum botão', async () => {
+    mocks.get.mockResolvedValue(ok({ status: 'limit', message: FOLLOWUP_MESSAGES.limit }));
+    render(<FollowupDraftPanel callId="c1" />);
+
+    expect(await screen.findByText(FOLLOWUP_MESSAGES.limit)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['whatsapp', 'Sem telefone: sem rascunho de WhatsApp.'],
+    ['email', 'Sem e-mail no cadastro: sem rascunho de e-mail.'],
+  ])('canal sem destino (%s) explica o motivo', async (channel, text) => {
+    mocks.get.mockResolvedValue(ok({ ...READY, [channel]: null, blocked: { [channel]: 'no_destination' } }));
+    render(<FollowupDraftPanel callId="c1" />);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
 });

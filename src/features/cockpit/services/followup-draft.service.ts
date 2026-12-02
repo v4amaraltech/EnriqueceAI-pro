@@ -4,23 +4,25 @@ import { from } from '@/lib/supabase/from';
 
 import { FollowupDraftError, generateFollowupDraft } from '@/features/ai/services/followup-draft.service';
 import { readAiOutcome } from '@/features/calls/ai-outcome';
-import { mergeCallsMetadata } from '@/features/calls/services/merge-calls-metadata';
 import { ENGINE_PROVIDER_QUALIFICATION, ENGINE_PROVIDER_TRANSCRIPT } from '@/features/calls/services/transcription-engine/constants';
 import { checkManualSend } from '@/features/contact-holds/services/manual-send-guard';
 
-import { FOLLOWUP_MESSAGES, type FollowupBlockReason, type FollowupChannel, type FollowupDraftResult } from '../followup-draft.types';
+import { FOLLOWUP_MESSAGES, type FollowupChannel, type FollowupDraftResult } from '../followup-draft.types';
 import { isRealConversation, NON_CONVERSATION_DISPOSITIONS } from '../utils/real-conversation';
 
 import { type CallAccessRow, type OutcomeActor, loadAccessibleCall } from './call-outcome.service';
+import { type FollowupRecord, emptyRecord, hasDraft, readRecord, updateFollowupRecord } from './followup-draft-record';
 
 /**
  * Rascunho de follow-up pós-conversa. Nada é enviado. Falha de leitura = não gera.
  * A posse é conferida com o cliente do usuário; o resto é lido com service role, sempre filtrando `org_id`.
- * Rascunho, tokens e cópias ficam em `calls.metadata.followup_draft`.
+ * Rascunho, tentativas, tokens e cópias ficam em `calls.metadata.followup_draft` (ver `followup-draft-record`).
  */
 
-export const FOLLOWUP_MAX_REGENERATIONS = 2;
-export const FOLLOWUP_METADATA_KEY = 'followup_draft';
+/** Chamadas à IA por ligação, contando falhas e respostas recusadas. */
+export const FOLLOWUP_MAX_ATTEMPTS = 3;
+/** Reserva mais velha que isto é de um pedido que morreu (a rota dura no máximo 60 s). */
+const PENDING_TTL_MS = 60_000;
 
 export interface FollowupDeps {
   /** Cliente do usuário (posse). */
@@ -30,21 +32,6 @@ export interface FollowupDeps {
   actor: OutcomeActor;
   sdrFirstName: string | null;
   now?: () => Date;
-}
-
-export interface FollowupRecord {
-  v: 1;
-  generated_at: string | null;
-  model: string | null;
-  tokens_in: number;
-  tokens_out: number;
-  regenerations: number;
-  whatsapp: string | null;
-  email: { subject: string; body: string } | null;
-  missing: string[];
-  blocked: Partial<Record<FollowupChannel, FollowupBlockReason>>;
-  copied: { whatsapp_at?: string; email_at?: string };
-  error?: string | null;
 }
 
 interface LeadRow {
@@ -85,18 +72,6 @@ const OBJECTION: Record<string, string> = {
 };
 const IN_PROGRESS: ReadonlySet<string> = new Set(['pending', 'processing']);
 
-function readRecord(metadata: unknown): FollowupRecord | null {
-  const raw = (metadata as Record<string, unknown> | null)?.[FOLLOWUP_METADATA_KEY];
-  if (!raw || typeof raw !== 'object') return null;
-  return { ...emptyRecord(), ...(raw as Partial<FollowupRecord>) };
-}
-
-function emptyRecord(): FollowupRecord {
-  return { v: 1, generated_at: null, model: null, tokens_in: 0, tokens_out: 0, regenerations: 0, whatsapp: null, email: null, missing: [], blocked: {}, copied: {} };
-}
-
-const hasDraft = (record: FollowupRecord | null): record is FollowupRecord => Boolean(record && (record.whatsapp || record.email));
-
 type Access = { call: CallAccessRow; lead: LeadRow; extra: CallExtraRow } | { result: FollowupDraftResult };
 
 async function loadContext(deps: FollowupDeps, callId: string): Promise<Access> {
@@ -128,16 +103,24 @@ async function loadContext(deps: FollowupDeps, callId: string): Promise<Access> 
 
 type Guard = { allowed: FollowupChannel[]; blocked: FollowupRecord['blocked'] } | { error: true };
 
-/** Mesma regra do envio manual de conversa, por canal. O WhatsApp confere o número discado e o principal. */
+/**
+ * Mesma regra do envio manual de conversa, por canal. O WhatsApp confere o número discado e o principal.
+ * Canal sem destino (sem telefone ou sem e-mail) não tem rascunho.
+ */
 async function guardChannels(deps: FollowupDeps, call: CallAccessRow, lead: LeadRow): Promise<Guard> {
-  const phones = [...new Set([call.destination, lead.telefone].map((p) => p?.trim() ?? '').filter(Boolean))];
+  const phones = [...new Set([call.destination, lead.telefone].map((p) => p?.trim() ?? '').filter((p) => p.replace(/\D/g, '').length >= 8))];
+  const email = lead.email?.trim() ?? '';
   const targets: Array<[FollowupChannel, string[]]> = [
-    ['whatsapp', phones.length > 0 ? phones : ['']],
-    ['email', [lead.email ?? '']],
+    ['whatsapp', phones],
+    ['email', email.includes('@') ? [email] : []],
   ];
   const allowed: FollowupChannel[] = [];
   const blocked: FollowupRecord['blocked'] = {};
   for (const [channel, destinations] of targets) {
+    if (destinations.length === 0) {
+      blocked[channel] = 'no_destination';
+      continue;
+    }
     for (const destination of destinations) {
       const check = await checkManualSend(
         { orgId: deps.actor.orgId, leadId: call.lead_id as string, channel, destination, purpose: 'conversation' },
@@ -154,18 +137,25 @@ async function guardChannels(deps: FollowupDeps, call: CallAccessRow, lead: Lead
   return { allowed, blocked };
 }
 
+function blockedResult(guard: Exclude<Guard, { error: true }>): FollowupDraftResult {
+  const noDestination = guard.blocked.whatsapp === 'no_destination' && guard.blocked.email === 'no_destination';
+  return { status: 'blocked', message: noDestination ? FOLLOWUP_MESSAGES.noDestination : FOLLOWUP_MESSAGES.blocked };
+}
+
+const limitReached: FollowupDraftResult = { status: 'limit', message: FOLLOWUP_MESSAGES.limit };
+
 /** Entrega o rascunho salvo, escondendo o canal que ficou bloqueado depois de escrito. */
 function toReady(record: FollowupRecord, guard: Exclude<Guard, { error: true }>, warning?: string): FollowupDraftResult {
   const whatsapp = guard.blocked.whatsapp ? null : record.whatsapp;
   const email = guard.blocked.email ? null : record.email;
-  if (!whatsapp && !email) return { status: 'blocked', message: FOLLOWUP_MESSAGES.blocked };
+  if (!whatsapp && !email) return blockedResult(guard);
   return {
     status: 'ready',
     whatsapp,
     email,
     missing: record.missing,
     blocked: guard.blocked,
-    regenerationsLeft: Math.max(0, FOLLOWUP_MAX_REGENERATIONS - record.regenerations),
+    regenerationsLeft: Math.max(0, FOLLOWUP_MAX_ATTEMPTS - record.attempts),
     ...(warning ? { warning } : {}),
   };
 }
@@ -175,7 +165,8 @@ export async function readFollowupDraft(deps: FollowupDeps, callId: string): Pro
   const context = await loadContext(deps, callId);
   if ('result' in context) return context.result;
   const record = readRecord(context.call.metadata);
-  if (!hasDraft(record)) return { status: 'idle' };
+  const exhausted = (record?.attempts ?? 0) >= FOLLOWUP_MAX_ATTEMPTS;
+  if (!hasDraft(record)) return exhausted ? limitReached : { status: 'idle' };
   const guard = await guardChannels(deps, context.call, context.lead);
   if ('error' in guard) return { status: 'error', message: FOLLOWUP_MESSAGES.checkFailed };
   return toReady(record, guard);
@@ -231,22 +222,42 @@ async function loadMaterial(deps: FollowupDeps, call: CallAccessRow, extra: Call
   };
 }
 
-/**
- * Cópias marcadas ENQUANTO a IA escrevia (a rota não espera na fila das ações): relê antes de gravar por cima.
- */
-async function latestCopied(deps: FollowupDeps, callId: string, fallback: FollowupRecord['copied']): Promise<FollowupRecord['copied']> {
-  const { data, error } = (await from(deps.db, 'calls').select('metadata').eq('id', callId).eq('org_id', deps.actor.orgId).maybeSingle()) as One<{ metadata: unknown }>;
-  if (error || !data) return fallback;
-  return { ...fallback, ...(readRecord(data.metadata)?.copied ?? {}) };
+const isPending = (record: FollowupRecord, now: Date) => Boolean(record.pending && now.getTime() - Date.parse(record.pending.since) < PENDING_TTL_MS);
+
+type Reservation = { id: string } | { refused: 'limit' | 'busy' | 'ready'; record: FollowupRecord } | { failed: true };
+
+/** Conta a tentativa ANTES de chamar a IA. Dois pedidos ao mesmo tempo: só um consegue reservar. */
+async function reserveAttempt(deps: FollowupDeps, callId: string, regenerate: boolean): Promise<Reservation> {
+  const id = crypto.randomUUID();
+  const now = deps.now?.() ?? new Date();
+  let refused: { refused: 'limit' | 'busy' | 'ready'; record: FollowupRecord } | null = null;
+  const outcome = await updateFollowupRecord(deps.db, { callId, orgId: deps.actor.orgId }, (current) => {
+    const record = current ?? emptyRecord();
+    const why = isPending(record, now) ? 'busy' : hasDraft(record) && !regenerate ? 'ready' : record.attempts >= FOLLOWUP_MAX_ATTEMPTS ? 'limit' : null;
+    refused = why ? { refused: why, record } : null;
+    return why ? null : { ...record, attempts: record.attempts + 1, pending: { id, since: now.toISOString() } };
+  });
+  if (outcome === 'saved') return { id };
+  return outcome === 'unchanged' && refused ? refused : { failed: true };
 }
 
-async function save(deps: FollowupDeps, callId: string, record: FollowupRecord): Promise<boolean> {
-  const saved = await mergeCallsMetadata(deps.db, callId, { [FOLLOWUP_METADATA_KEY]: record }, { orgId: deps.actor.orgId });
-  if (saved.error || !saved.updated) {
-    console.error('[followup-draft] metadata:', saved.error ?? 'nada atualizado');
-    return false;
-  }
-  return true;
+/** Fecha a reserva em cima do registro atual (cópias feitas no meio ficam). Devolve o registro gravado. */
+async function settle(deps: FollowupDeps, callId: string, id: string, change: (current: FollowupRecord) => Partial<FollowupRecord>): Promise<FollowupRecord | null> {
+  let written: FollowupRecord | null = null;
+  const outcome = await updateFollowupRecord(deps.db, { callId, orgId: deps.actor.orgId }, (current) => {
+    const record = current ?? emptyRecord();
+    written = { ...record, ...change(record), pending: record.pending?.id === id ? null : record.pending };
+    return written;
+  });
+  return outcome === 'saved' ? written : null;
+}
+
+/** Resposta quando não dá (ou não precisa) chamar a IA. */
+function refusal(why: 'limit' | 'busy' | 'ready', record: FollowupRecord, guard: Exclude<Guard, { error: true }>): FollowupDraftResult {
+  if (why === 'ready') return toReady(record, guard);
+  const message = why === 'limit' ? FOLLOWUP_MESSAGES.limit : FOLLOWUP_MESSAGES.busy;
+  if (hasDraft(record)) return toReady(record, guard, message);
+  return why === 'limit' ? limitReached : { status: 'not_ready', message };
 }
 
 export async function writeFollowupDraft(deps: FollowupDeps, callId: string, regenerate: boolean): Promise<FollowupDraftResult> {
@@ -257,8 +268,9 @@ export async function writeFollowupDraft(deps: FollowupDeps, callId: string, reg
   const previous = readRecord(call.metadata);
   const guard = await guardChannels(deps, call, lead);
   if ('error' in guard) return { status: 'error', message: FOLLOWUP_MESSAGES.checkFailed };
-  if (hasDraft(previous) && (!regenerate || previous.regenerations >= FOLLOWUP_MAX_REGENERATIONS)) return toReady(previous, guard);
-  if (guard.allowed.length === 0) return { status: 'blocked', message: FOLLOWUP_MESSAGES.blocked };
+  if (hasDraft(previous) && !regenerate) return toReady(previous, guard);
+  if (previous && previous.attempts >= FOLLOWUP_MAX_ATTEMPTS) return refusal('limit', previous, guard);
+  if (guard.allowed.length === 0) return blockedResult(guard);
 
   if (!isRealConversation({ ...call, status: extra.status })) {
     if (call.sdr_disposition && NON_CONVERSATION_DISPOSITIONS.has(call.sdr_disposition)) {
@@ -272,7 +284,10 @@ export async function writeFollowupDraft(deps: FollowupDeps, callId: string, reg
   if (material === 'error') return { status: 'error', message: FOLLOWUP_MESSAGES.readFailed };
   if (material === 'not_ready') return { status: 'not_ready', message: FOLLOWUP_MESSAGES.notReady };
 
-  const base = previous ?? emptyRecord();
+  const reservation = await reserveAttempt(deps, callId, regenerate);
+  if ('failed' in reservation) return { status: 'error', message: FOLLOWUP_MESSAGES.saveFailed };
+  if ('refused' in reservation) return refusal(reservation.refused, reservation.record, guard);
+
   // Ligação para um contato indicado: o nome e o cargo do lead seriam de outra pessoa.
   const toContact = Boolean(extra.contact_id);
   try {
@@ -285,44 +300,45 @@ export async function writeFollowupDraft(deps: FollowupDeps, callId: string, reg
       sdrFirstName: deps.sdrFirstName,
       ...material,
     });
-    const record: FollowupRecord = {
-      ...base,
+    const record = await settle(deps, callId, reservation.id, (current) => ({
       generated_at: (deps.now?.() ?? new Date()).toISOString(),
       model: draft.model,
-      tokens_in: base.tokens_in + draft.tokensIn,
-      tokens_out: base.tokens_out + draft.tokensOut,
-      regenerations: hasDraft(previous) ? previous.regenerations + 1 : 0,
+      tokens_in: current.tokens_in + draft.tokensIn,
+      tokens_out: current.tokens_out + draft.tokensOut,
+      regenerations: hasDraft(current) ? current.regenerations + 1 : 0,
       whatsapp: draft.whatsapp,
       email: draft.email,
       missing: draft.missing,
       blocked: guard.blocked,
       error: null,
-    };
-    record.copied = await latestCopied(deps, callId, base.copied);
-    if (!(await save(deps, callId, record))) return { status: 'error', message: FOLLOWUP_MESSAGES.saveFailed };
+    }));
+    if (!record) return { status: 'error', message: FOLLOWUP_MESSAGES.saveFailed };
     return toReady(record, guard);
   } catch (err) {
     if (!(err instanceof FollowupDraftError)) throw err;
     console.error('[followup-draft] ia:', err.message.slice(0, 200));
-    await save(deps, callId, {
-      ...base,
-      copied: await latestCopied(deps, callId, base.copied),
-      tokens_in: base.tokens_in + err.tokensIn,
-      tokens_out: base.tokens_out + err.tokensOut,
+    const record = await settle(deps, callId, reservation.id, (current) => ({
+      tokens_in: current.tokens_in + err.tokensIn,
+      tokens_out: current.tokens_out + err.tokensOut,
       blocked: guard.blocked,
       error: err.message.slice(0, 200),
-    });
-    return hasDraft(previous) ? toReady(previous, guard, FOLLOWUP_MESSAGES.aiFailed) : { status: 'error', message: FOLLOWUP_MESSAGES.aiFailed };
+    }));
+    const exhausted = (record?.attempts ?? 0) >= FOLLOWUP_MAX_ATTEMPTS;
+    if (hasDraft(record)) return toReady(record, guard, exhausted ? FOLLOWUP_MESSAGES.limit : FOLLOWUP_MESSAGES.aiFailed);
+    return exhausted ? limitReached : { status: 'error', message: FOLLOWUP_MESSAGES.aiFailed };
   }
 }
 
-/** Registra a primeira cópia de cada canal (medição). */
+/** Registra a primeira cópia de cada canal (medição). Muda só `copied`, em cima do registro atual. */
 export async function markFollowupDraftCopied(deps: FollowupDeps, callId: string, channel: FollowupChannel): Promise<boolean> {
   const loaded = await loadAccessibleCall(deps.supabase, deps.actor, callId);
   if (!loaded || 'error' in loaded) return false;
-  const record = readRecord(loaded.call.metadata);
-  if (!record?.[channel]) return false;
   const key = `${channel}_at` as const;
-  if (record.copied[key]) return true;
-  return save(deps, callId, { ...record, copied: { ...record.copied, [key]: (deps.now?.() ?? new Date()).toISOString() } });
+  let already = false;
+  const outcome = await updateFollowupRecord(deps.db, { callId, orgId: deps.actor.orgId }, (record) => {
+    already = Boolean(record?.copied[key]);
+    if (!record?.[channel] || already) return null;
+    return { ...record, copied: { ...record.copied, [key]: (deps.now?.() ?? new Date()).toISOString() } };
+  });
+  return outcome === 'saved' || (outcome === 'unchanged' && already);
 }

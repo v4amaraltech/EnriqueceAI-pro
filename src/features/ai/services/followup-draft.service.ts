@@ -14,7 +14,7 @@ import { callAnthropicMessages, tryParseJsonObject } from './ai.service';
  * registrar na ligação.
  */
 
-/** Teto curto: a chamada roda numa Server Action e segura a fila de ações da aba. */
+/** Teto curto: quem pediu está esperando na tela; fica abaixo do limite da rota (60 s). */
 const TIMEOUT_MS = 25_000;
 const MAX_TOKENS = 700;
 /** Folga sobre o pedido no prompt: passar um pouco não vale perder o rascunho. */

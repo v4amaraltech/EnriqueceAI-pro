@@ -16,7 +16,7 @@ WhatsApp e um de e-mail, **copia** e envia por conta própria. Nada é enviado p
   Só o registro de "copiado" é Server Action.
 - Aparece: no motor, depois que o SDR escolhe uma ação de conversa (agendar, ligar depois, indicou outra pessoa,
   desqualificar); no cartão manual, quando o resultado confirmado é conversa. Simulado: não aparece.
-- Só sob clique. O rascunho fica salvo na ligação; até 2 "Escrever de novo".
+- Só sob clique. O rascunho fica salvo na ligação; no máximo 3 tentativas por ligação (ver abaixo).
 - **Bloqueio por canal** (`checkManualSend`, finalidade conversa; WhatsApp confere o número discado e o principal),
   também ao reabrir o rascunho salvo. Canal bloqueado fica sem rascunho; os dois bloqueados = IA não é chamada.
 - **Falha de leitura = não gera.**
@@ -69,6 +69,22 @@ Reverter o PR se preciso.
   prompt e da conferência do SDR.
 - O painel do motor some ao recarregar a página (o rascunho continua salvo na ligação).
 
+## Teto de tentativas e ajustes (condição para ampliar)
+- **3 tentativas de IA por ligação**, contando falhas e respostas recusadas. Ao atingir: "Limite de tentativas desta
+  ligação atingido." (sem rascunho, some o botão; com rascunho, o texto fica e some "Escrever de novo").
+- **Reserva antes da IA** (`attempts` + `pending`): dois pedidos ao mesmo tempo, só um chama a IA. Reserva com mais
+  de 60 s é considerada morta (a tentativa continua contada).
+- Gravação "compara e troca" sobre `updated_at`: não apaga chaves de outros escritores. Depende do gatilho
+  `set_updated_at` de `calls`. Sem migration.
+- Copiar muda só `copied`.
+- Sem telefone não há WhatsApp; sem e-mail não há e-mail; sem os dois a IA não é chamada.
+- O bloco de fatos do prompt é delimitado por um marcador sorteado a cada chamada.
+
+**Critérios:** [x] teto com falhas [x] trava de pedidos simultâneos [x] cópia sem sobrescrever [x] canal sem destino
+[x] delimitador [x] comentário atualizado
+
+**Voltar:** reverter o PR; os campos `attempts` e `pending` no metadata são ignorados pela versão anterior.
+
 ## File List
 - [x] `src/features/ai/prompts/followup-draft.ts` (+ teste)
 - [x] `src/features/ai/services/followup-draft.service.ts` (+ teste)
@@ -78,6 +94,8 @@ Reverter o PR se preciso.
 - [x] `src/features/cockpit/services/followup-draft-flag.ts` (+ teste)
 - [x] `src/features/cockpit/actions/followup-draft.ts` (+ teste; só o "copiado")
 - [x] `src/features/cockpit/services/followup-draft-session.ts`
+- [x] `src/features/cockpit/services/followup-draft-record.ts` (gravação do registro)
+- [x] `src/features/cockpit/services/followup-draft.fake-calls.ts` (apoio aos testes)
 - [x] `src/features/cockpit/hooks/followup-draft-client.ts`
 - [x] `src/app/api/cockpit/followup-draft/route.ts` (+ teste)
 - [x] `src/features/cockpit/components/FollowupDraftPanel.tsx` (+ teste)
@@ -90,3 +108,4 @@ Reverter o PR se preciso.
 |------|---------|
 | 02/12/2026 | Implementação conforme desenho da Fase 4. |
 | 02/12/2026 | Leitura e escrita movidas para rota própria; flag passa a exigir usuário listado. |
+| 02/12/2026 | Teto de 3 tentativas, reserva antes da IA, cópia isolada, canal sem destino e delimitador dos fatos. |
