@@ -12,6 +12,7 @@ import { Progress } from '@/shared/components/ui/progress';
 import { searchApollo, type SearchApolloInput } from '../actions/search-apollo';
 import { importApolloLeads, type ImportApolloResult } from '../actions/import-apollo-leads';
 import type { ApolloSearchPerson } from '../services/apollo.service';
+import { ApolloIgnoredNotice } from './ApolloIgnoredNotice';
 import { ApolloSearchForm } from './ApolloSearchForm';
 import { ApolloResultsTable } from './ApolloResultsTable';
 import { ApolloEmptyState } from './ApolloEmptyState';
@@ -199,6 +200,8 @@ export function ApolloImportView() {
                     <p className="text-sm text-[var(--muted-foreground)] dark:text-[var(--foreground)]">Erros</p>
                   </div>
                 </div>
+
+                <ApolloIgnoredNotice ignored={importResult.ignored} byReason={importResult.ignoredByReason} />
 
                 {importResult.imported > 0 && (
                   <p className="max-w-md text-center text-sm text-[var(--muted-foreground)] dark:text-[var(--foreground)]">

@@ -7,7 +7,14 @@ import { requireAuthWithMember } from '@/lib/auth/require-auth-with-member';
 import { ERR_LEAD_LIMIT_EXCEEDED } from '@/lib/constants/error-codes';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { from } from '@/lib/supabase/from';
+import { createServiceRoleClient } from '@/lib/supabase/service';
 import { countOrgLeads } from '../services/org-lead-count';
+import {
+  IMPORT_BLOCKS_FAILED_MESSAGE,
+  findImportBlock,
+  loadImportBlockData,
+  type ImportIgnoreReason,
+} from '../services/import-blocks.service';
 import { remainingSlots } from '@/lib/utils/plan-limits';
 
 import { enrichPerson, apolloPhoneTipo, type ApolloPersonFull } from '../services/apollo.service';
@@ -21,6 +28,10 @@ export interface ImportApolloResult {
   /** Amostra de motivos dos erros (distintos), para a tela mostrar o "porquê"
    *  em vez de só o contador. Ex.: "Apollo sem créditos…". */
   errorSamples?: string[];
+  /** Pessoas NÃO importadas de propósito (bloqueio de contato, e-mail descadastrado, blacklist). */
+  ignored?: number;
+  /** Contagem por motivo. Só os motivos que aconteceram. */
+  ignoredByReason?: Partial<Record<ImportIgnoreReason, number>>;
 }
 
 /** Traduz a falha do Apollo (do enrichPerson) para uma mensagem acionável. */
@@ -95,6 +106,17 @@ export async function importApolloLeads(
     }
   }
 
+  // Bloqueios da org lidos UMA vez, em lote, ANTES de gastar crédito do Apollo. Falha de leitura = FALHA FECHADA:
+  // nada é revelado nem importado.
+  const blockLoad = await loadImportBlockData(createServiceRoleClient(), orgId);
+  if (blockLoad.status === 'error') {
+    console.error('[apollo-import] bloqueios não puderam ser lidos:', blockLoad.error);
+    return { success: false, error: IMPORT_BLOCKS_FAILED_MESSAGE };
+  }
+  const blockData = blockLoad.data;
+  let ignored = 0;
+  const ignoredByReason: Partial<Record<ImportIgnoreReason, number>> = {};
+
   const autoAssignTo = role === 'sdr' ? userId : null;
   let imported = 0;
   let duplicates = 0;
@@ -123,7 +145,7 @@ export async function importApolloLeads(
     );
 
     // Map enrichment results to leads
-    const enrichedLeads: Array<{ lead: ReturnType<typeof mapApolloToLead>; index: number }> = [];
+    const enrichedAll: Array<{ lead: ReturnType<typeof mapApolloToLead>; index: number }> = [];
     for (let j = 0; j < chunk.length; j++) {
       const enrichResult = enrichedResults[j]!;
 
@@ -141,14 +163,37 @@ export async function importApolloLeads(
         continue;
       }
 
-      enrichedLeads.push({
+      enrichedAll.push({
         lead: mapApolloToLead(enriched, orgId, userId, autoAssignTo, enriched.id, chunk[j]!.organizationName),
         index: j,
       });
     }
 
-    // Batch duplicate check: source_id (Apollo ID), email, phone (last 8 digits), linkedin
-    const duplicateSet = new Set<number>(); // indexes of duplicates in enrichedLeads
+    // Bloqueio de contato, e-mail descadastrado ou domínio na blacklist: não entra (checado com o e-mail e os telefones
+    // revelados, antes de qualquer dedupe ou INSERT).
+    const enrichedLeads = enrichedAll.filter(({ lead }) => {
+      const reason = findImportBlock(blockData, {
+        emails: [lead.email],
+        phones: [lead.telefone, ...lead.phones.map((p) => p.numero)],
+      });
+      if (!reason) return true;
+      ignored++;
+      ignoredByReason[reason] = (ignoredByReason[reason] ?? 0) + 1;
+      return false;
+    });
+
+    // Batch duplicate check: source_id (Apollo ID), email, phone (last 8 digits), linkedin.
+    // Lead EXCLUÍDO (deleted_at) que reaparece NÃO volta como lead novo: conta como ignorado ("já existe como
+    // perdido/arquivado"), a menos que também exista um lead vivo com o mesmo dado (aí é duplicado, como sempre).
+    const duplicateSet = new Set<number>(); // índices de duplicados (lead vivo)
+    const excludedSet = new Set<number>(); // índices que só casam com lead excluído
+
+    const markMatches = (idx: number, rows: Array<{ deleted_at: string | null }>) => {
+      if (rows.length === 0) return;
+      if (rows.some((r) => !r.deleted_at)) duplicateSet.add(idx);
+      else excludedSet.add(idx);
+    };
+    const resolved = (idx: number) => duplicateSet.has(idx);
 
     // 1. Check by Apollo source_id (exact match — same person imported before)
     const chunkSourceIds = enrichedLeads
@@ -157,43 +202,39 @@ export async function importApolloLeads(
 
     if (chunkSourceIds.length > 0) {
       const { data: existingBySource } = (await from(supabase, 'leads')
-        .select('source_id')
+        .select('source_id, deleted_at')
         .eq('org_id', orgId)
-        .in('source_id', chunkSourceIds)
-        .is('deleted_at', null)) as { data: { source_id: string }[] | null };
+        .in('source_id', chunkSourceIds)) as { data: { source_id: string; deleted_at: string | null }[] | null };
 
-      const existingSources = new Set((existingBySource ?? []).map((e) => e.source_id));
       for (let idx = 0; idx < enrichedLeads.length; idx++) {
         const sid = enrichedLeads[idx]!.lead.source_id;
-        if (sid && existingSources.has(sid)) duplicateSet.add(idx);
+        if (sid) markMatches(idx, (existingBySource ?? []).filter((e) => e.source_id === sid));
       }
     }
 
     // 2. Check by email (exact match)
     const chunkEmails = enrichedLeads
-      .filter((_, idx) => !duplicateSet.has(idx))
+      .filter((_, idx) => !resolved(idx))
       .map((e) => e.lead.email)
       .filter((email): email is string => !!email);
 
     if (chunkEmails.length > 0) {
       const { data: existingByEmail } = (await from(supabase, 'leads')
-        .select('email')
+        .select('email, deleted_at')
         .eq('org_id', orgId)
-        .in('email', chunkEmails)
-        .is('deleted_at', null)) as { data: { email: string }[] | null };
+        .in('email', chunkEmails)) as { data: { email: string; deleted_at: string | null }[] | null };
 
-      const existingEmails = new Set((existingByEmail ?? []).map((e) => e.email));
       for (let idx = 0; idx < enrichedLeads.length; idx++) {
-        if (duplicateSet.has(idx)) continue;
+        if (resolved(idx)) continue;
         const email = enrichedLeads[idx]!.lead.email;
-        if (email && existingEmails.has(email)) duplicateSet.add(idx);
+        if (email) markMatches(idx, (existingByEmail ?? []).filter((e) => e.email === email));
       }
     }
 
     // 3. Check by phone (last 8 digits match — covers different formats)
     const phoneCandidates: Array<{ idx: number; suffix: string }> = [];
     for (let idx = 0; idx < enrichedLeads.length; idx++) {
-      if (duplicateSet.has(idx)) continue;
+      if (resolved(idx)) continue;
       const phone = enrichedLeads[idx]!.lead.telefone;
       if (!phone) continue;
       const digits = phone.replace(/\D/g, '');
@@ -205,21 +246,20 @@ export async function importApolloLeads(
     if (phoneCandidates.length > 0) {
       // Query each phone suffix individually (LIKE patterns can't be batched with IN)
       for (const { idx, suffix } of phoneCandidates) {
-        if (duplicateSet.has(idx)) continue;
-        const { count } = (await from(supabase, 'leads')
-          .select('id', { count: 'exact', head: true })
+        if (resolved(idx)) continue;
+        const { data: rows } = (await from(supabase, 'leads')
+          .select('deleted_at')
           .eq('org_id', orgId)
-          .is('deleted_at', null)
-          .like('telefone', `%${suffix}`)) as { count: number | null };
-
-        if ((count ?? 0) > 0) duplicateSet.add(idx);
+          .like('telefone', `%${suffix}`)
+          .limit(20)) as { data: Array<{ deleted_at: string | null }> | null };
+        markMatches(idx, rows ?? []);
       }
     }
 
     // 4. Check by LinkedIn URL (exact match on normalized URL)
     const linkedinCandidates: Array<{ idx: number; url: string }> = [];
     for (let idx = 0; idx < enrichedLeads.length; idx++) {
-      if (duplicateSet.has(idx)) continue;
+      if (resolved(idx)) continue;
       const linkedin = enrichedLeads[idx]!.lead.linkedin;
       if (linkedin) linkedinCandidates.push({ idx, url: linkedin });
     }
@@ -227,14 +267,12 @@ export async function importApolloLeads(
     if (linkedinCandidates.length > 0) {
       const urls = linkedinCandidates.map((c) => c.url);
       const { data: existingByLinkedin } = (await from(supabase, 'leads')
-        .select('linkedin')
+        .select('linkedin, deleted_at')
         .eq('org_id', orgId)
-        .in('linkedin', urls)
-        .is('deleted_at', null)) as { data: { linkedin: string }[] | null };
+        .in('linkedin', urls)) as { data: { linkedin: string; deleted_at: string | null }[] | null };
 
-      const existingLinkedins = new Set((existingByLinkedin ?? []).map((e) => e.linkedin));
       for (const { idx, url } of linkedinCandidates) {
-        if (existingLinkedins.has(url)) duplicateSet.add(idx);
+        markMatches(idx, (existingByLinkedin ?? []).filter((e) => e.linkedin === url));
       }
     }
 
@@ -243,6 +281,12 @@ export async function importApolloLeads(
 
       if (duplicateSet.has(idx)) {
         duplicates++;
+        continue;
+      }
+
+      if (excludedSet.has(idx)) {
+        ignored++;
+        ignoredByReason.lost_or_archived = (ignoredByReason.lost_or_archived ?? 0) + 1;
         continue;
       }
 
@@ -282,7 +326,13 @@ export async function importApolloLeads(
 
   return {
     success: true,
-    data: { imported, duplicates, errors, errorSamples: [...errorMessages].slice(0, 3) },
+    data: {
+      imported,
+      duplicates,
+      errors,
+      errorSamples: [...errorMessages].slice(0, 3),
+      ...(ignored > 0 ? { ignored, ignoredByReason } : {}),
+    },
   };
 }
 
