@@ -4,6 +4,8 @@ import { from } from '@/lib/supabase/from';
 
 import { cadenceResumeAfterReturn } from '@/features/activities/utils/callback-resume';
 import { inheritReturnContactId } from '@/features/activities/utils/return-contact';
+import { isCallbackCalendarSyncEnabled } from '@/features/integrations/services/callback-calendar-flag';
+import { removeReturnEvent, syncReturnEvent } from '@/features/integrations/services/callback-calendar-sync.service';
 import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
 
 /**
@@ -13,7 +15,9 @@ import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
  * Mesmo núcleo da action `scheduleActivity` (activities/actions/schedule-activity.ts):
  * insere `scheduled_activities`, cancela os retornos pendentes anteriores do
  * lead (o mais recente vence) e registra o evento na timeline. Não encerra a
- * cadência e não cria evento no Google Calendar (depende do OAuth do SDR).
+ * cadência. Com a chave `callback_calendar_sync_v1` ligada também cria o evento no
+ * Google Agenda do SDR (se ele tiver Google conectado) e apaga o evento dos retornos
+ * substituídos; melhor esforço, nunca lança e nunca desfaz o retorno. Desligada: igual a antes.
  *
  * O retorno combinado manda (mesma regra da story callback-pauses-cadence,
  * PR #463): as cadências ativas do lead ficam pausadas até as 9h BRT do dia
@@ -80,11 +84,32 @@ export async function scheduleCallbackActivity(
     throw new Error(`schedule_callback_failed: ${error?.message ?? 'no row'}`);
   }
 
+  // Com a chave ligada, anota quais retornos substituídos têm evento no Google (coluna só lida com a chave ligada).
+  const syncOn = await isCallbackCalendarSyncEnabled({ orgId, userId });
+  const replacedWithEvent: string[] = [];
+  if (syncOn) {
+    const { data: previous, error: previousError } = (await from(supabase, 'scheduled_activities' as never)
+      .select('id, calendar_event_id')
+      .eq('org_id', orgId)
+      .eq('lead_id', leadId)
+      .eq('status', 'pending')
+      .neq('id', data.id)) as { data: Array<{ id: string; calendar_event_id: string | null }> | null; error: { message: string } | null };
+    if (previousError) console.error('[schedule-callback] retornos anteriores (agenda):', previousError.message, 'leadId=', leadId);
+    for (const p of previous ?? []) if (p.calendar_event_id) replacedWithEvent.push(p.id);
+  }
+
   await from(supabase, 'scheduled_activities' as never)
     .update({ status: 'cancelled' } as Record<string, unknown>)
+    .eq('org_id', orgId)
     .eq('lead_id', leadId)
     .eq('status', 'pending')
     .neq('id', data.id);
+
+  if (syncOn) {
+    // Melhor esforço: nunca lança e nunca desfaz o retorno (o próprio serviço captura o erro do Google).
+    for (const id of replacedWithEvent) await removeReturnEvent(supabase, id);
+    await syncReturnEvent(supabase, data.id);
+  }
 
   const dateStr = new Date(scheduledAt).toLocaleString('pt-BR', {
     dateStyle: 'short',
