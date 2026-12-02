@@ -26,6 +26,12 @@ Vini: "Sim, coluna nova e as duas pastas" (coluna nova no banco; `activities` e 
      trata 404 como sucesso (410 já era). Sem a opção, 404 continua sendo erro, como antes. Chamadas de 2 argumentos
      (reunião) não mudam.
 
+## Correção do `CHECK` (02/12)
+O `CHECK` original usava `{5,1024}`; o Postgres só aceita repetição até 255, então **toda gravação do id falhava**.
+Corrigido em produção (aprovado pelo Vini) e no repositório em
+`20261202120000_fix_scheduled_activities_calendar_event_id_check.sql` (formato por regex, tamanho por `char_length`).
+`tests/scripts/migration-regex-repetition.test.ts` barra repetição acima de 255 em migrations.
+
 ## `gen:types`
 **NÃO foi rodado** (exige a coluna no banco). Ordem: o Vini aprova → aplicamos a migration → roda `pnpm gen:types`
 (commit separado `chore(types): regenerate`). O código do PR-A2 só usa a coluna `calendar_event_id` depois disso; até lá o
@@ -48,7 +54,10 @@ comentado no topo da migration, com autorização.
 ## File List
 - `supabase/migrations/20261202100000_scheduled_activities_calendar_event_id.sql` (novo, NÃO aplicado)
 - `src/features/integrations/services/calendar.service.ts` (+ teste)
+- `supabase/migrations/20261202120000_fix_scheduled_activities_calendar_event_id_check.sql` (correção)
+- `tests/scripts/migration-regex-repetition.test.ts`
 - `docs/stories/retorno-agenda-base.story.md`
 
 ## Change Log
 - 2026-12-02: PR-A1 implementado (Forge).
+- 2026-12-02: correção do `CHECK` do id do evento (Forge).
