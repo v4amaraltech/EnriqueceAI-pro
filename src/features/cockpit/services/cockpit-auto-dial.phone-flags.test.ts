@@ -80,7 +80,14 @@ describe('portão × número marcado como errado (dialer_phone_rotation_v1)', ()
     expect(db.reads.map((r) => r.table)).not.toContain('lead_phone_flags');
   });
 
-  it('FALHA DE LEITURA (tabela inexistente ou erro): o motor segue como hoje, sem bloquear número', async () => {
+  it('FALHA DE LEITURA com a chave LIGADA (tabela inexistente ou erro): recusa phone_check_failed, nunca disca às cegas', async () => {
+    const client = setup({ lead_phone_flags: [flag()] });
+    db.failReads.add('lead_phone_flags');
+    expect(await gate(client)).toEqual({ ok: false, code: 'phone_check_failed' });
+  });
+
+  it('FALHA DE LEITURA com a chave DESLIGADA: segue como hoje (a tabela nem é lida)', async () => {
+    vi.mocked(isDialerPhoneRotationEnabled).mockResolvedValue(false);
     const client = setup({ lead_phone_flags: [flag()] });
     db.failReads.add('lead_phone_flags');
     expect(await gate(client)).toMatchObject({ ok: true, phone: '11999990000' });

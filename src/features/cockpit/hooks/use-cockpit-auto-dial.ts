@@ -108,9 +108,14 @@ export const VOICEMAIL_NOTICE = 'Caixa postal: volta para a fila';
 /** Espera máxima pelo registro da IA antes de seguir como hoje (o motor nunca trava por causa dele). */
 const AUTO_OUTCOME_RECORD_TIMEOUT_MS = 4_000;
 export const AUTO_OUTCOME_UNDO_FAILED_MESSAGE = 'Não consegui desfazer. Registre o desfecho pela linha do tempo do lead.';
-export const WRONG_NUMBER_MARKED_MESSAGE = 'Número marcado como errado. O motor não liga mais para ele; o lead fica fora do motor até ter outro número.';
+/** Sobra outro número discável do lead: a rotação segue com ele. */
+export const WRONG_NUMBER_MARKED_MESSAGE = 'Número marcado como errado. O motor não liga mais para ele; pode seguir com outro número do lead, se estiver dentro do limite do dia.';
+/** Era o último número discável: o lead fica fora do motor. */
+export const WRONG_NUMBER_MARKED_NO_OTHERS_MESSAGE = 'Número marcado como errado. O motor não liga mais para ele; o lead fica fora do motor até ter outro número.';
 export const WRONG_NUMBER_FAILED_MESSAGE = 'Não consegui marcar o número como errado. Tente de novo.';
-export const NO_DIALABLE_PHONE_MESSAGE = 'O número deste lead está marcado como errado. O lead fica fora do motor até ter outro número.';
+export const NO_DIALABLE_PHONE_MESSAGE = 'Nenhum número deste lead pode ser discado agora (marcados como errados ou bloqueados). O lead fica fora do motor até ter outro número.';
+export const INVALID_NUMBER_TRY_NEXT_MESSAGE = 'Número inválido: o motor pode tentar outro número do lead, se estiver dentro do limite do dia.';
+export const PHONE_CHECK_FAILED_MESSAGE = 'Não consegui conferir os números deste lead agora. Ele fica fora desta sessão.';
 /** Tempo do "Desfazer" depois de marcar o número como errado. */
 export const WRONG_NUMBER_UNDO_MS = 8_000;
 export const AUTO_OUTCOME_EXPIRED_MESSAGE = 'O prazo para desfazer acabou. Registre o desfecho pela linha do tempo do lead.';
@@ -141,6 +146,7 @@ const REDIAL_REFUSALS: Partial<Record<AutoDialGateCode, string>> = {
   live_mismatch: LIVE_MISMATCH_MESSAGE,
   card_changed: 'O número do lead mudou. Registre o desfecho e ligue pelo cadastro.',
   no_dialable_phone: NO_DIALABLE_PHONE_MESSAGE,
+  phone_check_failed: PHONE_CHECK_FAILED_MESSAGE,
 };
 const REDIAL_REFUSED_FALLBACK = 'O servidor recusou a religação. Tente de novo em instantes.';
 
@@ -154,6 +160,7 @@ const SKIP_CODES: ReadonlySet<AutoDialGateCode> = new Set<AutoDialGateCode>([
   'no_phone',
   'lead_unavailable',
   'no_dialable_phone',
+  'phone_check_failed',
 ]);
 
 type CallPhase = 'idle' | 'awaiting-session' | 'connected' | 'ended';
@@ -462,6 +469,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       dispatch({ type: 'dial_failed', message: LIVE_MISMATCH_MESSAGE });
       return;
     }
+    if (code === 'phone_check_failed') toast.info(PHONE_CHECK_FAILED_MESSAGE);
     if (code === 'no_dialable_phone') {
       // Todos os números do lead estão marcados como errados: avisa e o lead sai desta sessão (como os outros casos de pular).
       toast.info(NO_DIALABLE_PHONE_MESSAGE);
@@ -521,7 +529,18 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   });
 
   /** 422: pula o lead (fica excluído da sessão com o motivo) e segue; conta no limite de recusas seguidas. */
-  const skipForInvalidNumber = useEffectEvent((leadId: string, reason: string, contactRefused?: boolean) => {
+  const skipForInvalidNumber = useEffectEvent((leadId: string, reason: string, contactRefused?: boolean, otherNumbersAvailable?: boolean) => {
+    // Rotação: o número foi marcado e o lead tem outro número discável: ele NÃO sai da sessão; a próxima tentativa usa o outro.
+    if (otherNumbersAvailable) {
+      toast.info(INVALID_NUMBER_TRY_NEXT_MESSAGE);
+      refusalsRef.current += 1;
+      if (refusalsRef.current >= MAX_CONSECUTIVE_REFUSALS) {
+        dispatch({ type: 'dial_failed', message: 'Vários números inválidos seguidos. A discagem parou para conferência.' });
+        return;
+      }
+      dispatch({ type: 'next_lead' });
+      return;
+    }
     // Número do INDICADO recusado: o lead fica; a próxima tentativa liga para o principal. Só acontece uma vez por lead
     // (com `ignoreContact` o servidor não devolve mais `contactRefused`), então não há laço.
     if (contactRefused && !ignoreContact.current.has(leadId)) {
@@ -571,6 +590,9 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
         ? { continueOf: sequence.previousCallId, ...(lead.phone ? { expectPhone: normalizePhone(lead.phone) } : {}) }
         : {
             expectContactId: lead.card.callbackContact?.contactId ?? null,
+            // Rotação: o cartão mostra o número escolhido; o servidor recusa (`card_changed`) se na hora for outro.
+            // (principal sem nenhum dígito: não há o que conferir, o portão decide como hoje)
+            ...(lead.card.dialTarget && normalizePhone(lead.phone ?? '') ? { expectPhone: normalizePhone(lead.phone ?? '') } : {}),
             ...(lead.card.callbackContact?.contactId && lead.phone ? { expectContactPhone: normalizePhone(lead.phone) } : {}),
             ...(ignoreContact.current.has(lead.leadId) ? { ignoreContact: true } : {}),
           };
@@ -619,7 +641,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     if (r.status === 'invalid_number') {
       // A-D12 (422): número inválido. O lead sai da sessão, com o motivo, e o motor segue para o próximo.
       if (reserved) cancelWebphoneDial(reserved.token);
-      skipForInvalidNumber(lead.leadId, r.error, r.contactRefused);
+      skipForInvalidNumber(lead.leadId, r.error, r.contactRefused, r.otherNumbersAvailable);
       return;
     }
     refusalsRef.current = 0;
@@ -1244,7 +1266,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       return;
     }
     const flagId = r.data.status === 'flagged' ? r.data.flagId : null;
-    toast.success(WRONG_NUMBER_MARKED_MESSAGE, {
+    toast.success(r.data.othersAvailable ? WRONG_NUMBER_MARKED_MESSAGE : WRONG_NUMBER_MARKED_NO_OTHERS_MESSAGE, {
       duration: WRONG_NUMBER_UNDO_MS,
       ...(flagId ? { action: { label: 'Desfazer', onClick: () => void clearPhoneFlagAction({ flagId }).catch(() => undefined) } } : {}),
     });

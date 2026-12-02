@@ -17,7 +17,7 @@ import { useWebphoneLeadAnswer } from '@/features/integrations/webphone/useWebph
 import { prepareWebphoneMicForDial } from '@/features/integrations/webphone/webphone-client';
 import { dialingBlockReason } from '@/features/integrations/webphone/webphone-state';
 
-import { NO_DIALABLE_PHONE_MESSAGE, WRONG_NUMBER_FAILED_MESSAGE, WRONG_NUMBER_MARKED_MESSAGE, WRONG_NUMBER_UNDO_MS, useCockpitAutoDial } from './use-cockpit-auto-dial';
+import { INVALID_NUMBER_TRY_NEXT_MESSAGE, NO_DIALABLE_PHONE_MESSAGE, PHONE_CHECK_FAILED_MESSAGE, WRONG_NUMBER_FAILED_MESSAGE, WRONG_NUMBER_MARKED_MESSAGE, WRONG_NUMBER_MARKED_NO_OTHERS_MESSAGE, WRONG_NUMBER_UNDO_MS, useCockpitAutoDial } from './use-cockpit-auto-dial';
 
 vi.mock('../actions/auto-dial', () => ({
   getNextAutoDialCardAction: vi.fn(),
@@ -100,7 +100,7 @@ beforeEach(() => {
   vi.mocked(prepareWebphoneMicForDial).mockReturnValue(null);
   vi.mocked(dialingBlockReason).mockReturnValue(null);
   vi.mocked(getNextAutoDialCardAction).mockResolvedValue(ok('A'));
-  vi.mocked(markWrongNumberAction).mockResolvedValue({ success: true, data: { status: 'flagged', flagId: 'flag-1' } });
+  vi.mocked(markWrongNumberAction).mockResolvedValue({ success: true, data: { status: 'flagged', flagId: 'flag-1', othersAvailable: false } });
   vi.mocked(clearPhoneFlagAction).mockResolvedValue({ success: true, data: { cleared: true } });
   vi.mocked(recordDialHangupAction).mockResolvedValue({ success: true, data: { status: 'none' } });
   vi.mocked(dialAutoLeadAction).mockResolvedValue(sim());
@@ -143,12 +143,79 @@ describe('"Número errado" por número (dialer_phone_rotation_v1)', () => {
 
     expect(markWrongNumberAction).toHaveBeenCalledTimes(1);
     expect(markWrongNumberAction).toHaveBeenCalledWith({ callId: 'call-1' });
-    // Texto VERDADEIRO até o PR 2 (rotação): sem outro número para trocar, o lead fica fora do motor.
-    expect(WRONG_NUMBER_MARKED_MESSAGE).toBe('Número marcado como errado. O motor não liga mais para ele; o lead fica fora do motor até ter outro número.');
-    expect(WRONG_NUMBER_MARKED_MESSAGE).not.toMatch(/os outros números do lead seguem/);
-    expect(toast.success).toHaveBeenCalledWith(WRONG_NUMBER_MARKED_MESSAGE, expect.objectContaining({ duration: WRONG_NUMBER_UNDO_MS, action: expect.objectContaining({ label: 'Desfazer' }) }));
+    // Sem outro número discável: o lead fica fora do motor (texto verdadeiro). Com a rotação e outro número, vale o outro.
+    expect(WRONG_NUMBER_MARKED_NO_OTHERS_MESSAGE).toBe('Número marcado como errado. O motor não liga mais para ele; o lead fica fora do motor até ter outro número.');
+    expect(WRONG_NUMBER_MARKED_MESSAGE).toBe('Número marcado como errado. O motor não liga mais para ele; pode seguir com outro número do lead, se estiver dentro do limite do dia.');
+    expect(WRONG_NUMBER_MARKED_MESSAGE).not.toMatch(/os outros números do lead seguem/); // não promete: o limite do dia pode recusar
+    expect(toast.success).toHaveBeenCalledWith(WRONG_NUMBER_MARKED_NO_OTHERS_MESSAGE, expect.objectContaining({ duration: WRONG_NUMBER_UNDO_MS, action: expect.objectContaining({ label: 'Desfazer' }) }));
     expect(WRONG_NUMBER_UNDO_MS).toBe(8000);
     expect(result.current.state.phase).toBe('countdown'); // seguiu como "não foi conversa"
+  });
+
+  it('[rotação] sobrando outro número: o toast diz que os outros números do lead seguem (e o lead não some)', async () => {
+    on();
+    vi.mocked(markWrongNumberAction).mockResolvedValue({ success: true, data: { status: 'flagged', flagId: 'flag-1', othersAvailable: true } });
+    const { result } = await endAnswered(1);
+    await act(async () => {
+      await result.current.wrongNumber?.();
+    });
+    expect(toast.success).toHaveBeenCalledWith(WRONG_NUMBER_MARKED_MESSAGE, expect.anything());
+    expect(toast.success).not.toHaveBeenCalledWith(WRONG_NUMBER_MARKED_NO_OTHERS_MESSAGE, expect.anything());
+  });
+
+  it('[rotação] 422 com outro número discável: o lead NÃO é excluído da sessão e a próxima tentativa segue', async () => {
+    on();
+    vi.mocked(getNextAutoDialCardAction).mockResolvedValueOnce(ok('A', true)).mockResolvedValue(ok('A', true));
+    vi.mocked(dialAutoLeadAction).mockResolvedValueOnce({ success: true, data: { status: 'invalid_number', error: 'failed (422)', otherNumbersAvailable: true } }).mockResolvedValue(sim());
+    const { result } = renderHook(() => useCockpitAutoDial({ enabled: true, live: false }));
+    await startIt(result);
+    await advance(6000);
+    expect(toast.info).toHaveBeenCalledWith(INVALID_NUMBER_TRY_NEXT_MESSAGE);
+    const second = vi.mocked(getNextAutoDialCardAction).mock.calls[1]?.[0] as { excludeLeadIds?: string[] } | undefined;
+    expect(second?.excludeLeadIds ?? []).not.toContain('A');
+    expect(result.current.skippedLeads ?? []).toHaveLength(0);
+  });
+
+  it('[A2] cartão com número escolhido (dialTarget): a discagem normal manda expectPhone; sem dialTarget, não manda', async () => {
+    const withTarget = (leadId: string) => ({ success: true as const, data: { ...ok(leadId, true).data, card: { ...(cardOf(leadId) as object), dialTarget: { label: 'Número 2 de 3', flaggedCount: 1 } } as never } });
+    vi.mocked(getNextAutoDialCardAction).mockResolvedValueOnce(withTarget('A'));
+    vi.mocked(dialAutoLeadAction).mockResolvedValue(sim());
+    const first = renderHook(() => useCockpitAutoDial({ enabled: true, live: false }));
+    await startIt(first.result);
+    await advance(6000);
+    expect(vi.mocked(dialAutoLeadAction).mock.calls[0]?.[0]).toMatchObject({ leadId: 'A', expectPhone: '11999990000' });
+    first.unmount();
+
+    vi.mocked(dialAutoLeadAction).mockClear();
+    on();
+    const second = renderHook(() => useCockpitAutoDial({ enabled: true, live: false }));
+    await startIt(second.result);
+    await advance(6000);
+    expect(vi.mocked(dialAutoLeadAction).mock.calls[0]?.[0]).not.toHaveProperty('expectPhone');
+  });
+
+  it('[BAIXO] principal sem nenhum dígito no cartão: NÃO manda expectPhone (o portão decide como hoje, sem card_changed sistemático)', async () => {
+    const junk = { success: true as const, data: { ...ok('A', true).data, card: { ...(cardOf('A') as { context: object }), context: { leadId: 'A', company: { name: 'E' }, decisionMaker: { name: 'Ana', phone: 'sem telefone' } }, dialTarget: { label: 'Principal', flaggedCount: 0 } } as never } };
+    vi.mocked(getNextAutoDialCardAction).mockResolvedValueOnce(junk);
+    vi.mocked(dialAutoLeadAction).mockResolvedValue(sim());
+    const { result } = renderHook(() => useCockpitAutoDial({ enabled: true, live: false }));
+    await startIt(result);
+    await advance(6000);
+    expect(vi.mocked(dialAutoLeadAction).mock.calls[0]?.[0]).not.toHaveProperty('expectPhone');
+  });
+
+  it('[A4] phone_check_failed: avisa e o lead sai desta sessão (sem laço)', async () => {
+    on();
+    vi.mocked(dialAutoLeadAction).mockResolvedValueOnce({ success: true, data: { status: 'refused', code: 'phone_check_failed' } }).mockResolvedValue(sim());
+    const { result } = renderHook(() => useCockpitAutoDial({ enabled: true, live: false }));
+    await startIt(result);
+    await advance(6000);
+    expect(toast.info).toHaveBeenCalledWith(PHONE_CHECK_FAILED_MESSAGE);
+    expect(vi.mocked(getNextAutoDialCardAction).mock.calls[1]?.[0]).toMatchObject({ excludeLeadIds: expect.arrayContaining(['A']) });
+  });
+
+  it('[A7] os textos não prometem outro número: dizem "pode ... se estiver dentro do limite do dia"', () => {
+    expect(INVALID_NUMBER_TRY_NEXT_MESSAGE).toBe('Número inválido: o motor pode tentar outro número do lead, se estiver dentro do limite do dia.');
   });
 
   it('Desfazer do toast desmarca o número', async () => {
@@ -166,7 +233,7 @@ describe('"Número errado" por número (dialer_phone_rotation_v1)', () => {
 
   it('já marcado (exists): segue sem Desfazer; falha ao marcar: avisa e NÃO segue', async () => {
     on();
-    vi.mocked(markWrongNumberAction).mockResolvedValue({ success: true, data: { status: 'exists' } });
+    vi.mocked(markWrongNumberAction).mockResolvedValue({ success: true, data: { status: 'exists', othersAvailable: false } });
     const first = await endAnswered(1);
     await act(async () => {
       await first.result.current.wrongNumber?.();
@@ -238,8 +305,7 @@ describe('"Número errado" por número (dialer_phone_rotation_v1)', () => {
     const { result } = renderHook(() => useCockpitAutoDial({ enabled: true, live: false }));
     await startIt(result);
     await advance(6000);
-    expect(NO_DIALABLE_PHONE_MESSAGE).toBe('O número deste lead está marcado como errado. O lead fica fora do motor até ter outro número.');
-    expect(NO_DIALABLE_PHONE_MESSAGE).not.toMatch(/Todos os números/);
+    expect(NO_DIALABLE_PHONE_MESSAGE).toBe('Nenhum número deste lead pode ser discado agora (marcados como errados ou bloqueados). O lead fica fora do motor até ter outro número.');
     expect(toast.info).toHaveBeenCalledWith(NO_DIALABLE_PHONE_MESSAGE);
     const excludedSecond = vi.mocked(getNextAutoDialCardAction).mock.calls[1]?.[0] as { excludeLeadIds?: string[] } | undefined;
     expect(excludedSecond?.excludeLeadIds).toContain('A');

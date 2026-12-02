@@ -10,6 +10,8 @@ import { BR_NATIONAL_HOLIDAYS, brtDateKey } from '@/lib/utils/br-holidays';
 export const AUTO_DIAL_RULES = {
   /** FR-4 / D-Tentativas: até 3 ligações por lead por dia, de qualquer origem (R-7). */
   maxAttemptsPerDay: 3,
+  /** Fase 5 (`dialer_phone_rotation_v1`): até 3 ligações por NÚMERO por dia, além do teto de 3 por lead. */
+  maxAttemptsPerNumberPerDay: 3,
   /** FR-5 / D-Tentativas: pelo menos 1 h entre ligações do mesmo lead. */
   minGapMs: 60 * 60 * 1000,
   /** FR-12 / M-6: 400 ligações do motor por SDR por dia desde o início (era 100 no piloto; parametrizável). */
@@ -25,6 +27,8 @@ export const AUTO_DIAL_RULES = {
 
 export interface AutoDialRules {
   maxAttemptsPerDay: number;
+  /** Opcional: quem monta regras à mão (testes) herda o padrão de `AUTO_DIAL_RULES`. */
+  maxAttemptsPerNumberPerDay?: number;
   minGapMs: number;
   dailyCap: number;
   dailyCapMax: number;

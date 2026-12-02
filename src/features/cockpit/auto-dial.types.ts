@@ -22,8 +22,10 @@ export type AutoDialGateCode =
   | 'sequence_unavailable'
   /** Sequência: a operadora ainda não avisou o fim da ligação anterior; perguntar de novo em instantes. */
   | 'sequence_pending'
-  /** Fase 5: o número que o motor ia discar está marcado como errado e não sobra outro (a rotação entre números é do PR 2). */
+  /** Fase 5: nenhum número do lead pode ser discado agora (marcados como errados, no teto do dia ou bloqueados). */
   | 'no_dialable_phone'
+  /** Fase 5: não consegui ler as marcas de número errado; com a rotação ligada isso nunca libera a discagem. */
+  | 'phone_check_failed'
   | 'error';
 
 /** Recusas que levam o motor a Bloqueado (FR-11/FR-12). */
@@ -58,7 +60,7 @@ export type AutoDialDialResult =
   | { status: 'ramal_busy'; error: string }
   /** Número inválido (erro 422 da API4COM): o lead sai da sessão e o motor segue (A-D12). */
   /** `contactRefused`: o número recusado era o do contato do retorno (o lead não sai; a próxima vai ao principal). */
-  | { status: 'invalid_number'; error: string; contactRefused?: boolean };
+  | { status: 'invalid_number'; error: string; contactRefused?: boolean; /** Rotação: o número foi marcado e o lead tem outro número discável (não sai da sessão). */ otherNumbersAvailable?: boolean };
 
 /** Fim de ligação sem atendimento (`resolveAutoDialNoAnswerAction`, FR-6/FR-7). */
 export type AutoDialNoAnswerResult =
@@ -108,9 +110,10 @@ export type AutoOutcomeUndoResult =
 
 /** "Número errado" do SDR (`markWrongNumberAction`). */
 export type WrongNumberResult =
-  | { status: 'flagged'; flagId: string }
+  /** `othersAvailable`: sobra outro número discável do lead (o motor segue com ele). */
+  | { status: 'flagged'; flagId: string; othersAvailable: boolean }
   /** O número já estava marcado. */
-  | { status: 'exists' }
+  | { status: 'exists'; othersAvailable: boolean }
   | { status: 'refused' };
 
 /** Fim da ligação (`recordDialHangupAction`): o número foi marcado sozinho? */

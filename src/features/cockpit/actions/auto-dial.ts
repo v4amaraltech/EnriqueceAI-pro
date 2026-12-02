@@ -26,10 +26,11 @@ import type {
   DialHangupResult,
   WrongNumberResult,
 } from '../auto-dial.types';
-import type { CockpitViewer } from '../types';
+import type { CockpitViewer, NextCallCardData } from '../types';
 import { isCallOutcomeAutoEnabled } from '../services/call-outcome-auto-flag';
 import { isCockpitAutoDialEnabled, isCockpitAutoDialLive } from '../services/cockpit-auto-dial-flag';
 import { isDialerPhoneRotationEnabled } from '../services/dialer-phone-rotation-flag';
+import { resolveDialTarget } from '../services/dial-target.service';
 import { clearLeadPhoneFlag, flagLeadPhone } from '../services/lead-phone-flags.service';
 import { decidePhoneFlag, sanitizePhoneFlagReason, saysNumberNotExist } from '../utils/phone-flag-decision';
 import { toDialDigits, isPhoneFlagged } from '../utils/dial-phones';
@@ -156,11 +157,14 @@ export async function getNextAutoDialCardAction(input: unknown): Promise<ActionR
   if (card.status === 'empty') return { success: true, data: { status: 'empty' } };
   // Contexto extra do painel (origem, motivo e notas da perda, último SDR). Falha de leitura não bloqueia: vira null.
   const leadCardExtras = await loadLeadCardExtras({ client, orgId, leadId: picked.leadId, currentUserId: userId });
+  // Fase 5: com a rotação ligada o cartão mostra o número que o motor VAI discar (o mesmo que o portão escolhe) e o rótulo.
+  const rotationOn = await isDialerPhoneRotationEnabled(scope).catch(() => false);
+  const finalCard = rotationOn ? await withDialTarget(card.data, { client, orgId, now }) : card.data;
   return {
     success: true,
     data: {
       status: 'ok',
-      card: card.data,
+      card: finalCard,
       tier: picked.tier,
       live: await isCockpitAutoDialLive(scope),
       leadCardExtras,
@@ -168,7 +172,7 @@ export async function getNextAutoDialCardAction(input: unknown): Promise<ActionR
       // "IA registrou" liga por org (call_outcome_auto_v1); desligada ou erro de leitura = o campo nem existe.
       ...((await isCallOutcomeAutoEnabled(scope).catch(() => false)) ? { autoOutcome: true } : {}),
       // "Número errado" por número liga por org (dialer_phone_rotation_v1); desligada ou erro de leitura = o campo nem existe.
-      ...((await isDialerPhoneRotationEnabled(scope).catch(() => false)) ? { phoneFlags: true } : {}),
+      ...(rotationOn ? { phoneFlags: true } : {}),
     },
   };
 }
@@ -198,7 +202,9 @@ export async function dialAutoLeadAction(input: unknown): Promise<ActionResult<A
   // O cartão tem de mostrar o número que será discado: se o retorno venceu ou o contato mudou depois de montado, recusa.
   const { expectContactId, expectContactPhone } = parsed.data;
   // Religação e sequência: o número é o da ligação anterior; se o cartão mostra outro, o webphone não reconheceria a chamada.
-  if ((redialOf || continueOf) && expectPhone !== undefined && !sameDialedPhone(expectPhone, gate.phone)) {
+  // Com a rotação ligada (o portão devolve `phoneLabel`) a discagem normal também confere: o cartão mostra o número escolhido
+  // e o webphone é reservado com ele.
+  if ((redialOf || continueOf || gate.phoneLabel !== undefined) && expectPhone !== undefined && !sameDialedPhone(expectPhone, gate.phone)) {
     return { success: true, data: { status: 'refused', code: 'card_changed' } };
   }
   if (
@@ -227,7 +233,12 @@ export async function dialAutoLeadAction(input: unknown): Promise<ActionResult<A
         // O reconhecimento é por texto: guarda a mensagem recebida (sem telefone/e-mail, até 200 caracteres) para medir falso positivo.
         const reason = sanitizePhoneFlagReason(result.error);
         console.warn(`[dial-422] lead=${gate.leadId} marcando número como inválido: ${reason ?? '(sem mensagem)'}`);
-        await flagLeadPhone(createServiceRoleClient(), { orgId, leadId: gate.leadId, phone: gate.phone, status: 'invalid', source: 'operator_422', userId, reason }).catch(() => undefined);
+        const service = createServiceRoleClient();
+        const flagged = await flagLeadPhone(service, { orgId, leadId: gate.leadId, phone: gate.phone, status: 'invalid', source: 'operator_422', userId, reason }).catch(() => null);
+        // Rotação: sobrando outro número discável, o lead NÃO sai da sessão (a próxima tentativa usa o outro número).
+        if (flagged && (flagged.status === 'flagged' || flagged.status === 'exists') && (await hasOtherDialableNumber(service, orgId, gate.leadId, new Date()))) {
+          return { success: true, data: { status: 'invalid_number', error: result.error, otherNumbersAvailable: true } };
+        }
       }
       return { success: true, data: { status: 'invalid_number', error: result.error, ...(gate.contactId ? { contactRefused: true } : {}) } };
     }
@@ -385,6 +396,53 @@ export async function cancelAutoDialAutoOutcomeAction(input: unknown): Promise<A
   return { success: true, data: { cancelled: r.status === 'cancelled' } };
 }
 
+/** Telefone principal do lead (para a escolha do número). `null` = sem principal ou falha de leitura (a rotação segue pelos outros). */
+async function loadLeadTelefone(client: ReturnType<typeof createServiceRoleClient>, orgId: string, leadId: string): Promise<string | null> {
+  const { data } = (await from(client, 'leads').select('telefone').eq('id', leadId).eq('org_id', orgId).maybeSingle()) as { data: { telefone: string | null } | null };
+  return data?.telefone ?? null;
+}
+
+/** Sobra algum número do lead que o motor possa discar agora? (marcas, teto por número e bloqueio de contato valem.) */
+async function hasOtherDialableNumber(client: ReturnType<typeof createServiceRoleClient>, orgId: string, leadId: string, now: Date): Promise<boolean> {
+  try {
+    const resolved = await resolveDialTarget({ client, orgId, leadId, now, telefone: await loadLeadTelefone(client, orgId, leadId) });
+    return resolved.status === 'ok';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cartão com o número que o motor vai discar (rotação): troca o telefone do cartão pelo escolhido (a religação e a
+ * sequência conferem o número do cartão com o da ligação) e põe o rótulo. Sem número discável ou com erro: cartão como veio.
+ */
+async function withDialTarget(
+  card: NextCallCardData,
+  deps: { client: ReturnType<typeof createServiceRoleClient>; orgId: string; now: Date },
+) {
+  try {
+    // Retorno com contato indicado (com telefone e contactId): o cartão fica como está (o número é o do indicado; a rotação
+    // não interfere). Indicado sem telefone válido ou recusado vem com contactId nulo: o portão rotaciona, então o cartão também.
+    if (card.callbackContact?.contactId) return card;
+    const ctx = card.context;
+    const resolved = await resolveDialTarget({
+      client: deps.client,
+      orgId: deps.orgId,
+      leadId: ctx.leadId,
+      now: deps.now,
+      telefone: await loadLeadTelefone(deps.client, deps.orgId, ctx.leadId),
+    });
+    if (resolved.status !== 'ok') return card;
+    return {
+      ...card,
+      context: { ...ctx, decisionMaker: { ...ctx.decisionMaker, phone: resolved.target.phone } },
+      dialTarget: { label: resolved.target.label, flaggedCount: resolved.target.flaggedCount },
+    };
+  } catch {
+    return card;
+  }
+}
+
 /** Ligação do próprio usuário, do motor e recente (a mesma janela do "Não foi conversa"). */
 async function loadOwnRecentMotorCall(input: { supabase: Parameters<typeof loadMotorCall>[0]; orgId: string; userId: string; callId: string }) {
   const call = await loadMotorCall(input.supabase, input.orgId, input.userId, input.callId);
@@ -412,8 +470,11 @@ export async function markWrongNumberAction(input: unknown): Promise<ActionResul
   const phone = call.destination;
 
   const r = await flagLeadPhone(supabase, { orgId, leadId: call.lead_id, phone, status: 'wrong_person', source: 'sdr', callId: call.id, userId });
-  if (r.status === 'flagged') return { success: true, data: { status: 'flagged', flagId: r.flagId } };
-  if (r.status === 'exists') return { success: true, data: { status: 'exists' } };
+  if (r.status === 'flagged' || r.status === 'exists') {
+    // Depois da marca: sobra outro número discável? (o toast só promete "os outros números seguem" se sobrar)
+    const othersAvailable = await hasOtherDialableNumber(createServiceRoleClient(), orgId, call.lead_id, new Date());
+    return { success: true, data: r.status === 'flagged' ? { status: 'flagged', flagId: r.flagId, othersAvailable } : { status: 'exists', othersAvailable } };
+  }
   return { success: false, error: 'Falha ao marcar o número como errado' };
 }
 
