@@ -214,16 +214,20 @@ describe('telas: evento de sistema não conta como envio; envio real conta', () 
     ['só evento de sistema: avisa que a cadência está parada', 'system', 1],
     ['com envio real: não avisa', 'email', 0],
   ])('Alerta de cadência parada, %s', async (_name, channel, alerted) => {
+    // Relógio fixo numa quarta: em fim de semana ou feriado o alerta não roda.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T15:00:00.000Z'));
     const client = createFakeSupabase({
       cadences: [{ id: CADENCE, org_id: 'org-1', name: 'Cadência fictícia', status: 'active' }],
-      interactions: [row('lead-a', 'sent', channel)],
-      cadence_enrollments: [{ id: 'e1', cadence_id: CADENCE, status: 'active' }],
+      interactions: [row('lead-a', 'sent', channel, '2026-12-02T12:00:00.000Z')],
+      cadence_enrollments: [{ id: 'e1', cadence_id: CADENCE, status: 'active', next_step_due: null }],
       notifications: [],
     }).client;
     vi.mocked(createServiceRoleClient).mockReturnValue(withCounts(client));
 
     const data = unwrap(await checkStaleCadences());
 
+    vi.useRealTimers();
     expect(data.alerted).toBe(alerted);
   });
 
