@@ -8,6 +8,7 @@ import { EMPTY_GUARDRAILS } from '@/features/activities/utils/daily-guardrails';
 import { getDialerProvider } from '@/features/calls/actions/get-dialer-provider';
 import { isCallLeadCardEnabled } from '@/features/cockpit/services/call-lead-card-flag';
 import { isCockpitAutoDialEnabled, isCockpitAutoDialLive } from '@/features/cockpit/services/cockpit-auto-dial-flag';
+import { applyCockpitFitOrder } from '@/features/cockpit/services/fit-order.service';
 import { ClosersTab } from '@/features/cockpit/components/ClosersTab';
 import { CockpitShell } from '@/features/cockpit/components/CockpitShell';
 import { fetchCockpitClosers } from '@/features/cockpit/services/cockpit-closers.service';
@@ -110,7 +111,8 @@ async function TasksTabServer({ viewer }: { viewer: CockpitViewer }) {
   }
 
   // A fila já vem escopada pelo dono; o filtro garante o SDR exibido.
-  const activities = activitiesResult.data.filter((a) => a.lead.assigned_to === viewer.targetUserId);
+  const owned = activitiesResult.data.filter((a) => a.lead.assigned_to === viewer.targetUserId);
+  const activities = await applyCockpitFitOrder(owned, { orgId: viewer.orgId, userId: viewer.targetUserId });
 
   const progressRaw = progressResult.success
     ? progressResult.data

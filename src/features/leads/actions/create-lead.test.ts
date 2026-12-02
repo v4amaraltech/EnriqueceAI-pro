@@ -50,7 +50,10 @@ vi.mock('@/features/cadences/services/test-mode', () => ({
 
 import { revalidatePath } from 'next/cache';
 import { createServiceRoleClient } from '@/lib/supabase/service';
+import { applyFitScores } from '../services/apply-fit-score.service';
 import { createLead } from './create-lead';
+
+vi.mock('../services/apply-fit-score.service', () => ({ applyFitScores: vi.fn() }));
 
 // --- Chain helpers ---
 
@@ -170,6 +173,7 @@ describe('createLead', () => {
       expect(result.data.id).toBe('new-lead-id');
     }
     expect(revalidatePath).toHaveBeenCalledWith('/leads');
+    expect(applyFitScores).toHaveBeenCalledWith(expect.anything(), 'org-1', ['new-lead-id']);
     // Enrichment via CNPJ is only triggered for CSV imports, not manual creation
     expect(mockEnrichLeadAction).not.toHaveBeenCalled();
     expect(mockEnrollLeads).not.toHaveBeenCalled();

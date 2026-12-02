@@ -7,6 +7,7 @@ import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { ERR_LEAD_LIMIT_REACHED } from '@/lib/constants/error-codes';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { from } from '@/lib/supabase/from';
+import { applyFitScores } from '../services/apply-fit-score.service';
 import { countOrgLeads } from '../services/org-lead-count';
 import { exceedsLimit, isUnlimited } from '@/lib/utils/plan-limits';
 
@@ -197,6 +198,7 @@ export async function createLead(
   }
 
   const leadId = (lead as { id: string }).id;
+  await applyFitScores(createServiceRoleClient(), orgId, [leadId]);
 
   // Log lead creation to timeline
   logLeadEvent(supabase, {

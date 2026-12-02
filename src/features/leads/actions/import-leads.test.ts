@@ -22,6 +22,10 @@ interface FakeLead {
   status: string;
   deleted_at: string | null;
   import_id?: string | null;
+  custom_field_values?: Record<string, string>;
+  lead_source?: string | null;
+  canal?: string | null;
+  fit_score?: number | null;
 }
 
 interface FakeState {
@@ -38,6 +42,8 @@ interface FakeState {
   suppressions: Array<{ id: string; org_id: string; email: string }>;
   blacklist: Array<{ id: string; org_id: string; domain: string }>;
   contacts: Array<{ id: string; org_id: string; lead_id: string; phones: unknown; emails: unknown }>;
+  customFields: Array<{ id: string; org_id: string; field_name: string; field_type: string; options: string[] | null }>;
+  fitRules: Array<{ org_id: string; points: number; field: string; operator: string; value: string | null }>;
   /** Tabelas cuja leitura deve falhar. */
   failTables: Set<string>;
   reads: string[];
@@ -142,6 +148,8 @@ class FakeQuery {
       email_suppressions: state.suppressions,
       email_blacklist: state.blacklist,
       lead_contacts: state.contacts,
+      custom_fields: state.customFields,
+      fit_score_rules: state.fitRules,
     };
     if (this.table in guarded) {
       state.reads.push(this.table);
@@ -173,6 +181,9 @@ class FakeQuery {
           status: (row.status as string) ?? 'new',
           deleted_at: null,
           import_id: (row.import_id as string) ?? null,
+          lead_source: (row.lead_source as string) ?? null,
+          canal: (row.canal as string) ?? null,
+          ...('custom_field_values' in row && { custom_field_values: row.custom_field_values as Record<string, string> }),
         };
         state.leads.push(lead);
         return { id: lead.id };
@@ -244,7 +255,9 @@ function seedLead(lead: Partial<FakeLead>) {
 beforeEach(() => {
   state = {
     leads: [], importErrors: [], importUpdates: [], batchInserts: 0, singleInserts: 0, leadSelects: 0,
-    holds: [], suppressions: [], blacklist: [], contacts: [], failTables: new Set(), reads: [],
+    holds: [], suppressions: [], blacklist: [], contacts: [],
+    customFields: [],
+    fitRules: [], failTables: new Set(), reads: [],
   };
   nextId = 0;
 });
@@ -550,5 +563,109 @@ describe('importLeads — lead normal e contadores', () => {
     expect(result.data.errors).toEqual([]);
     const final = state.importUpdates.at(-1);
     expect(final).toMatchObject({ status: 'completed', success_count: 2, error_count: 0, duplicate_count: 2, processed_rows: 4 });
+  });
+});
+
+describe('lista com motivo e fit', () => {
+  const field = (id: string, name: string, type = 'text', options: string[] | null = null) => ({ id, org_id: ORG, field_name: name, field_type: type, options });
+  const CSV = 'razao_social,email,Motivo da Escolha,fonte_da_lista\nAlfa,a@exemplo.test,Anuncia no Google,NaPinca\nBeta,b@exemplo.test,,Feira';
+  const run = async (content = CSV) => {
+    const result = await importLeads(csvFile(content));
+    if (!result.success) throw new Error(result.error);
+    return result.data;
+  };
+
+  const SOURCE_CSV = 'razao_social,Fonte da lista\nAlfa,Blackbox\nBeta,Feira';
+  const origins = () => state.leads.map((l) => [l.lead_source, l.canal]);
+  /** Como a importação já tratava um valor vindo da coluna de origem. */
+  const asToday = async () => {
+    await run('razao_social,fonte\nAlfa,Blackbox\nBeta,Feira');
+    const result = origins();
+    state.leads = [];
+    return result;
+  };
+
+  it.each([
+    ['sem o campo', []],
+    ['campo que não é texto', [field('cf-fonte', 'Fonte da lista', 'number')]],
+    ['valor fora das opções', [field('cf-fonte', 'Fonte da lista', 'select', ['Outra'])]],
+  ])('%s: "Fonte da lista" segue virando a origem, como hoje', async (_label, fields) => {
+    const today = await asToday();
+    state.customFields = fields;
+    const data = await run(SOURCE_CSV);
+    expect(origins()).toEqual(today);
+    expect(data.notices?.[0]).toContain('segue valendo como origem do lead');
+  });
+
+  it('falha ao ler os campos: origem como hoje', async () => {
+    const today = await asToday();
+    state.failTables.add('custom_fields');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await run(SOURCE_CSV);
+    expect(origins()).toEqual(today);
+  });
+
+  it('campo aceita só um dos valores: a decisão é por linha', async () => {
+    const today = await asToday();
+    state.customFields = [field('cf-fonte', 'Fonte da lista', 'select', ['Feira'])];
+    await run(SOURCE_CSV);
+    expect(origins()).toEqual([today[0], ['Outbound', 'Prospecção Ativa']]);
+    expect(state.leads.map((l) => l.custom_field_values)).toEqual([{}, { 'cf-fonte': 'Feira' }]);
+  });
+
+  it('grava nos campos personalizados que existem, sem virar origem do lead', async () => {
+    state.customFields = [field('cf-motivo', 'Motivo da escolha'), field('cf-fonte', 'Fonte da Lista', 'select', ['NaPinça', 'Feira'])];
+    const data = await run();
+    expect(data.successCount).toBe(2);
+    expect(data.notices).toBeUndefined();
+    expect(origins()).toEqual([['Outbound', 'Prospecção Ativa'], ['Outbound', 'Prospecção Ativa']]);
+    expect(state.leads.map((l) => l.custom_field_values)).toEqual([{ 'cf-motivo': 'Anuncia no Google', 'cf-fonte': 'NaPinça' }, { 'cf-fonte': 'Feira' }]);
+  });
+
+  it('sem o campo na organização: importa, não cria nada e avisa', async () => {
+    state.customFields = [field('cf-motivo', 'Motivo da escolha'), { ...field('cf-outra', 'Fonte da lista'), org_id: 'org-2' }];
+    const data = await run();
+    expect(data.successCount).toBe(2);
+    expect(data.notices).toEqual([expect.stringContaining('"Fonte da lista" não foi gravada')]);
+    expect(state.customFields).toHaveLength(2);
+    expect(state.leads[0]?.custom_field_values).toEqual({ 'cf-motivo': 'Anuncia no Google' });
+    expect(state.leads[1]?.custom_field_values).toEqual({});
+  });
+
+  it('valor fora das opções e campo que não é texto: avisa e não grava', async () => {
+    state.customFields = [field('cf-motivo', 'Motivo da escolha', 'number'), field('cf-fonte', 'Fonte da lista', 'select', ['Feira'])];
+    const data = await run();
+    expect(data.notices).toEqual([expect.stringContaining('não é de texto nem de lista'), expect.stringContaining('1 linha(s) com valor fora das opções')]);
+    expect(state.leads.map((l) => l.custom_field_values)).toEqual([{}, { 'cf-fonte': 'Feira' }]);
+  });
+
+  it('falha ao ler os campos: importa e avisa', async () => {
+    state.failTables.add('custom_fields');
+    const data = await run();
+    expect(data.successCount).toBe(2);
+    expect(data.notices).toEqual([expect.stringContaining('Não foi possível ler')]);
+    expect(state.leads[0]).not.toHaveProperty('custom_field_values');
+  });
+
+  it('CSV sem essas colunas não consulta campos personalizados', async () => {
+    const data = await run('razao_social,email\nAlfa,a@exemplo.test');
+    expect(data.notices).toBeUndefined();
+    expect(state.reads).not.toContain('custom_fields');
+  });
+
+  it('calcula o fit dos leads importados quando há regra', async () => {
+    state.fitRules = [{ org_id: ORG, points: 10, field: 'razao_social', operator: 'contains', value: 'alf' }];
+    seedLead({ id: 'antigo', razao_social: 'Alfa antiga', email: 'x@exemplo.test' });
+    await run();
+    expect(state.leads.map((l) => [l.razao_social, l.fit_score])).toEqual([['Alfa antiga', undefined], ['Alfa', 10], ['Beta', 0]]);
+  });
+
+  it('sem regra, ou com falha nas regras, a importação segue sem nota', async () => {
+    expect((await run()).successCount).toBe(2);
+    expect(state.leads[0]?.fit_score).toBeUndefined();
+    state.leads = [];
+    state.failTables.add('fit_score_rules');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await run()).successCount).toBe(2);
   });
 });
