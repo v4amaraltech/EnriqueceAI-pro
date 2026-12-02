@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
+import { createServiceRoleClient } from '@/lib/supabase/service';
 
 import { EmailService } from '@/features/integrations/services/email.service';
 import { htmlToText } from '@/features/lead-messages/body-text';
@@ -18,6 +19,8 @@ import { WhatsAppService } from '@/features/integrations/services/whatsapp.servi
 import { toPlainText } from '@/lib/utils/html-to-plaintext';
 import { withTimeout } from '@/lib/utils/with-timeout';
 
+import { checkManualSend } from '@/features/contact-holds/services/manual-send-guard';
+import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
 import { markLeadContacted } from '@/features/leads/actions/mark-contacted';
 
 const schema = z.object({
@@ -52,6 +55,38 @@ export async function executeScheduledActivity(
   const { orgId, userId, supabase } = auth.data;
 
   const { scheduledActivityId, leadId, channel, to, subject, body, aiGenerated } = input;
+
+  // Retorno agendado é CONVERSA: só bloqueio `total` e e-mail descadastrado barram (`prospeccao` não cancela conversa).
+  // Falha fechada: se não deu para conferir, nada é gravado e o retorno continua pendente.
+  if (channel === 'email' || channel === 'whatsapp') {
+    const guard = await checkManualSend({
+      orgId,
+      leadId,
+      channel,
+      destination: to,
+      purpose: 'conversation',
+      registerOnly: manualSend,
+    });
+    if (guard.status !== 'allow') {
+      if (guard.status === 'blocked') {
+        // O contato não pode receber: o retorno é cancelado e o motivo fica na linha do tempo.
+        await from(supabase, 'scheduled_activities' as never)
+          .update({ status: 'cancelled' } as Record<string, unknown>)
+          .eq('id', scheduledActivityId)
+          .eq('status', 'pending');
+        await logLeadEvent(createServiceRoleClient(), {
+          orgId,
+          leadId,
+          userId,
+          event: 'scheduled_activity_cancelled',
+          message: 'Retorno agendado cancelado — envio bloqueado (contato bloqueado ou e-mail descadastrado)',
+          metadata: { reason: guard.reason, scheduled_activity_id: scheduledActivityId, manual: true },
+        });
+        revalidatePath('/atividades');
+      }
+      return { success: false, error: guard.message, code: guard.code };
+    }
+  }
 
   // Record interaction
   const { data: interaction } = (await from(supabase, 'interactions')
