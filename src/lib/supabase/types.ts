@@ -6529,6 +6529,112 @@ export type Database = {
           },
         ];
       };
+      lead_phone_flags: {
+        Row: {
+          call_id: string | null;
+          cleared_at: string | null;
+          cleared_by: string | null;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          lead_id: string;
+          org_id: string;
+          phone_digits: string;
+          reason: string | null;
+          source: string;
+          status: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          call_id?: string | null;
+          cleared_at?: string | null;
+          cleared_by?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          lead_id: string;
+          org_id: string;
+          phone_digits: string;
+          reason?: string | null;
+          source: string;
+          status: string;
+          updated_at?: string;
+        };
+        Update: {
+          call_id?: string | null;
+          cleared_at?: string | null;
+          cleared_by?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          lead_id?: string;
+          org_id?: string;
+          phone_digits?: string;
+          reason?: string | null;
+          source?: string;
+          status?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'lead_phone_flags_call_id_fkey';
+            columns: ['call_id'];
+            isOneToOne: false;
+            referencedRelation: 'calls';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'lead_phone_flags_lead_id_fkey';
+            columns: ['lead_id'];
+            isOneToOne: false;
+            referencedRelation: 'leads';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'lead_phone_flags_lead_id_fkey';
+            columns: ['lead_id'];
+            isOneToOne: false;
+            referencedRelation: 'leads_no_active_enrollment';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'lead_phone_flags_lead_id_fkey';
+            columns: ['lead_id'];
+            isOneToOne: false;
+            referencedRelation: 'v_leads_cadence_limbo';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'lead_phone_flags_lead_id_fkey';
+            columns: ['lead_id'];
+            isOneToOne: false;
+            referencedRelation: 'v_meeting_webhook_candidates';
+            referencedColumns: ['lead_id'];
+          },
+          {
+            foreignKeyName: 'lead_phone_flags_lead_id_fkey';
+            columns: ['lead_id'];
+            isOneToOne: false;
+            referencedRelation: 'v_reminders_due';
+            referencedColumns: ['lead_id'];
+          },
+          {
+            foreignKeyName: 'lead_phone_flags_lead_id_fkey';
+            columns: ['lead_id'];
+            isOneToOne: false;
+            referencedRelation: 'vw_callface_reciclagem';
+            referencedColumns: ['lead_id'];
+          },
+          {
+            foreignKeyName: 'lead_phone_flags_org_id_fkey';
+            columns: ['org_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       leadbroker_sdr_rotation: {
         Row: {
           next_sdr: string;
@@ -7817,6 +7923,7 @@ export type Database = {
       };
       scheduled_activities: {
         Row: {
+          calendar_event_id: string | null;
           call_provider: string | null;
           channel: Database['public']['Enums']['channel_type'];
           completed_at: string | null;
@@ -7836,6 +7943,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          calendar_event_id?: string | null;
           call_provider?: string | null;
           channel: Database['public']['Enums']['channel_type'];
           completed_at?: string | null;
@@ -7854,6 +7962,7 @@ export type Database = {
           user_id: string;
         };
         Update: {
+          calendar_event_id?: string | null;
           call_provider?: string | null;
           channel?: Database['public']['Enums']['channel_type'];
           completed_at?: string | null;
