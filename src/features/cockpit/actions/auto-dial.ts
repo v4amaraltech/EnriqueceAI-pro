@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
+import { from } from '@/lib/supabase/from';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { normalizePhone } from '@/lib/utils/phone';
 
@@ -22,12 +23,26 @@ import type {
   AutoDialNoAnswerResult,
   AutoOutcomeRecordResult,
   AutoOutcomeUndoResult,
+  DialHangupResult,
+  WrongNumberResult,
 } from '../auto-dial.types';
 import type { CockpitViewer } from '../types';
 import { isCallOutcomeAutoEnabled } from '../services/call-outcome-auto-flag';
 import { isCockpitAutoDialEnabled, isCockpitAutoDialLive } from '../services/cockpit-auto-dial-flag';
+import { isDialerPhoneRotationEnabled } from '../services/dialer-phone-rotation-flag';
+import { clearLeadPhoneFlag, flagLeadPhone } from '../services/lead-phone-flags.service';
+import { decidePhoneFlag, sanitizePhoneFlagReason, saysNumberNotExist } from '../utils/phone-flag-decision';
+import { toDialDigits, isPhoneFlagged } from '../utils/dial-phones';
 import { cancelMotorAutoOutcome, recordMotorAutoOutcome, undoMotorAutoOutcome } from '../services/cockpit-auto-outcome.service';
-import { classifyMotorAnsweredCall, concludeMotorCallExternally, confirmMotorOutcome, readMotorCarrierHangup, resolveMotorNoAnswer } from '../services/cockpit-auto-dial-outcome.service';
+import {
+  NOT_CONVERSATION_MAX_AGE_MS,
+  classifyMotorAnsweredCall,
+  concludeMotorCallExternally,
+  confirmMotorOutcome,
+  loadMotorCall,
+  readMotorCarrierHangup,
+  resolveMotorNoAnswer,
+} from '../services/cockpit-auto-dial-outcome.service';
 import { AUTO_DIAL_METADATA_KEY, checkDialGate, countMotorCallsToday, loadMotorHolidays, pickAutoDialLead } from '../services/cockpit-auto-dial.service';
 import { armCockpitCallOutcome } from '../services/call-outcome.service';
 import { loadLeadCardExtras } from '../services/cockpit-auto-dial-extras.service';
@@ -152,6 +167,8 @@ export async function getNextAutoDialCardAction(input: unknown): Promise<ActionR
       queue: parsed.data.queue,
       // "IA registrou" liga por org (call_outcome_auto_v1); desligada ou erro de leitura = o campo nem existe.
       ...((await isCallOutcomeAutoEnabled(scope).catch(() => false)) ? { autoOutcome: true } : {}),
+      // "Número errado" por número liga por org (dialer_phone_rotation_v1); desligada ou erro de leitura = o campo nem existe.
+      ...((await isDialerPhoneRotationEnabled(scope).catch(() => false)) ? { phoneFlags: true } : {}),
     },
   };
 }
@@ -204,6 +221,14 @@ export async function dialAutoLeadAction(input: unknown): Promise<ActionResult<A
     if (result.code === 'ramal_busy') return { success: true, data: { status: 'ramal_busy', error: result.error } };
     // A-D12: número inválido (422) pula o lead em vez de pausar o motor. Só dá para reconhecer pela mensagem.
     if (isInvalidNumberError(result.error)) {
+      // Fase 5: a operadora recusou o número (422): marca como inválido para o motor não insistir. Só com a flag; erro de
+      // gravação (inclusive tabela ausente) nunca muda o retorno ao navegador.
+      if (await isDialerPhoneRotationEnabled({ orgId, userId }).catch(() => false)) {
+        // O reconhecimento é por texto: guarda a mensagem recebida (sem telefone/e-mail, até 200 caracteres) para medir falso positivo.
+        const reason = sanitizePhoneFlagReason(result.error);
+        console.warn(`[dial-422] lead=${gate.leadId} marcando número como inválido: ${reason ?? '(sem mensagem)'}`);
+        await flagLeadPhone(createServiceRoleClient(), { orgId, leadId: gate.leadId, phone: gate.phone, status: 'invalid', source: 'operator_422', userId, reason }).catch(() => undefined);
+      }
       return { success: true, data: { status: 'invalid_number', error: result.error, ...(gate.contactId ? { contactRefused: true } : {}) } };
     }
     return { success: false, error: result.error };
@@ -358,4 +383,95 @@ export async function cancelAutoDialAutoOutcomeAction(input: unknown): Promise<A
   const r = await cancelMotorAutoOutcome({ supabase, orgId, userId, callId: parsed.data.callId, now: new Date() });
   if (r.status === 'error') return { success: false, error: 'Falha ao cancelar o registro da IA' };
   return { success: true, data: { cancelled: r.status === 'cancelled' } };
+}
+
+/** Ligação do próprio usuário, do motor e recente (a mesma janela do "Não foi conversa"). */
+async function loadOwnRecentMotorCall(input: { supabase: Parameters<typeof loadMotorCall>[0]; orgId: string; userId: string; callId: string }) {
+  const call = await loadMotorCall(input.supabase, input.orgId, input.userId, input.callId);
+  if (call === 'error' || !call || !call.lead_id) return null;
+  const createdMs = call.created_at ? Date.parse(call.created_at) : Number.NaN;
+  if (!Number.isFinite(createdMs) || Date.now() - createdMs > NOT_CONVERSATION_MAX_AGE_MS) return null;
+  return call;
+}
+
+/**
+ * Botão "Número errado" do SDR: marca o número DESTA ligação como `wrong_person` (vale só para o lead). Só ligação própria,
+ * do motor e recente; o número vem da linha da ligação no servidor, nunca do navegador. Flag desligada = recusa.
+ */
+export async function markWrongNumberAction(input: unknown): Promise<ActionResult<WrongNumberResult>> {
+  const parsed = callSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: 'Dados inválidos' };
+
+  const auth = await getAuthOrgIdResult();
+  if (!auth.success) return auth;
+  const { orgId, userId, supabase } = auth.data;
+  if (!(await isDialerPhoneRotationEnabled({ orgId, userId }))) return { success: true, data: { status: 'refused' } };
+
+  const call = await loadOwnRecentMotorCall({ supabase, orgId, userId, callId: parsed.data.callId });
+  if (!call?.lead_id) return { success: true, data: { status: 'refused' } };
+  const phone = call.destination;
+
+  const r = await flagLeadPhone(supabase, { orgId, leadId: call.lead_id, phone, status: 'wrong_person', source: 'sdr', callId: call.id, userId });
+  if (r.status === 'flagged') return { success: true, data: { status: 'flagged', flagId: r.flagId } };
+  if (r.status === 'exists') return { success: true, data: { status: 'exists' } };
+  return { success: false, error: 'Falha ao marcar o número como errado' };
+}
+
+/** Desfaz a marca "Número errado" (quem marcou ou o gestor, pela RLS). */
+export async function clearPhoneFlagAction(input: unknown): Promise<ActionResult<{ cleared: boolean }>> {
+  const parsed = z.object({ flagId: uuid }).safeParse(input);
+  if (!parsed.success) return { success: false, error: 'Dados inválidos' };
+
+  const auth = await getAuthOrgIdResult();
+  if (!auth.success) return auth;
+  const { orgId, userId, supabase } = auth.data;
+  if (!(await isDialerPhoneRotationEnabled({ orgId, userId }))) return { success: true, data: { cleared: false } };
+
+  const r = await clearLeadPhoneFlag(supabase, { orgId, flagId: parsed.data.flagId, userId });
+  if (r.status === 'error') return { success: false, error: 'Falha ao desfazer a marca do número' };
+  return { success: true, data: { cleared: r.status === 'cleared' } };
+}
+
+/**
+ * Fim de uma ligação do motor: marca o número SOZINHO só por sinal forte de que ele não existe (`UNALLOCATED_NUMBER`,
+ * `INVALID_NUMBER_FORMAT`, ou escuta "número não existe" já confirmada em outra ligação ao mesmo número). Caixa postal, não
+ * atendeu, ocupado e `NUMBER_CHANGED` nunca marcam. Tudo lido da linha da ligação no servidor.
+ */
+export async function recordDialHangupAction(input: unknown): Promise<ActionResult<DialHangupResult>> {
+  const parsed = callSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: 'Dados inválidos' };
+
+  const auth = await getAuthOrgIdResult();
+  if (!auth.success) return auth;
+  const { orgId, userId, supabase } = auth.data;
+  if (!(await isDialerPhoneRotationEnabled({ orgId, userId }))) return { success: true, data: { status: 'refused' } };
+
+  const call = await loadOwnRecentMotorCall({ supabase, orgId, userId, callId: parsed.data.callId });
+  if (!call?.lead_id) return { success: true, data: { status: 'refused' } };
+
+  const service = createServiceRoleClient();
+  let prior = false;
+  if (saysNumberNotExist(call.metadata)) {
+    // Confirmação pela escuta: outra ligação (últimos 30 dias) a este MESMO número, com a mesma previsão.
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data } = (await from(service, 'calls')
+      .select('id, destination, metadata')
+      .eq('org_id', orgId)
+      .eq('lead_id', call.lead_id)
+      .neq('id', call.id)
+      .gte('created_at', since)) as { data: Array<{ id: string; destination: string | null; metadata: unknown }> | null };
+    prior = (data ?? []).some(
+      (c) =>
+        isPhoneFlagged(c.destination, [toDialDigits(call.destination) ?? '']) &&
+        saysNumberNotExist(c.metadata), // a anterior também precisa ter o piso de confiança
+    );
+  }
+
+  const decision = decidePhoneFlag({ hangupCause: call.hangup_cause, metadata: call.metadata, priorNotExistSameNumber: prior });
+  if (!decision) return { success: true, data: { status: 'none' } };
+
+  const reason = decision.source === 'operator_hangup' ? (call.hangup_cause ?? null) : 'escuta: número não existe (confirmada)';
+  const r = await flagLeadPhone(service, { orgId, leadId: call.lead_id, phone: call.destination, status: decision.status, source: decision.source, callId: call.id, userId, reason });
+  if (r.status === 'flagged' || r.status === 'exists') return { success: true, data: { status: 'flagged', source: decision.source } };
+  return { success: true, data: { status: 'none' } };
 }

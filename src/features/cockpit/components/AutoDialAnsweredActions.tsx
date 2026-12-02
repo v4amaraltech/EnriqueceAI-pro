@@ -21,6 +21,8 @@ interface AnsweredBlockProps {
   disabled?: boolean;
   /** "Não foi conversa": volta o lead para a fila. Ausente: o link não aparece. */
   onNotConversation?: () => void;
+  /** "Número errado" (flag dialer_phone_rotation_v1): marca o número desta ligação e segue como "Não foi conversa". Ausente: o botão não aparece. */
+  onWrongNumber?: () => void;
   /** "Ligar de novo" (a ligação caiu). Ausente: o botão não aparece. */
   onRedial?: () => void;
   /** Por que a última religação não levou a uma conversa. */
@@ -102,6 +104,7 @@ export function AutoDialAnsweredBlock({
   status,
   disabled = false,
   onNotConversation,
+  onWrongNumber,
   onRedial,
   redialMessage,
   actions,
@@ -165,6 +168,18 @@ export function AutoDialAnsweredBlock({
           onClick={onNotConversation}
         >
           Não foi conversa
+        </button>
+      )}
+      {onWrongNumber && (
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring ml-3 text-xs underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+          disabled={disabled}
+          title="Atendeu outra pessoa ou o número não é desta empresa"
+          data-testid="dialer-answered-wrong-number"
+          onClick={onWrongNumber}
+        >
+          Número errado
         </button>
       )}
     </div>

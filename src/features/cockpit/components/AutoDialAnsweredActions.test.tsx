@@ -122,4 +122,20 @@ describe('AutoDialAnsweredActions: Indicou outra pessoa', () => {
     renderIt({ disabled: true });
     expect(screen.getByTestId('dialer-answered-refer')).toBeDisabled();
   });
+
+  it('"Número errado": só aparece com onWrongNumber (flag), tem a dica e o clique chama a função; desabilita junto das ações', () => {
+    const { rerender } = renderIt();
+    expect(screen.queryByTestId('dialer-answered-wrong-number')).toBeNull();
+
+    const onWrongNumber = vi.fn();
+    rerender(<AutoDialAnsweredActions leadId="lead-1" leadName="Acme" leadEmail={null} isLost={false} simulated={false} disabled={false} onNotConversation={vi.fn()} onWrongNumber={onWrongNumber} />);
+    const button = screen.getByTestId('dialer-answered-wrong-number');
+    expect(button).toHaveTextContent('Número errado');
+    expect(button).toHaveAttribute('title', 'Atendeu outra pessoa ou o número não é desta empresa');
+    fireEvent.click(button);
+    expect(onWrongNumber).toHaveBeenCalledTimes(1);
+
+    rerender(<AutoDialAnsweredActions leadId="lead-1" leadName="Acme" leadEmail={null} isLost={false} simulated={false} disabled onNotConversation={vi.fn()} onWrongNumber={onWrongNumber} />);
+    expect(screen.getByTestId('dialer-answered-wrong-number')).toBeDisabled();
+  });
 });

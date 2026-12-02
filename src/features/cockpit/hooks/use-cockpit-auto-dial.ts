@@ -29,7 +29,10 @@ import {
   getAutoDialCarrierHangupAction,
   getNextAutoDialCardAction,
   cancelAutoDialAutoOutcomeAction,
+  clearPhoneFlagAction,
+  markWrongNumberAction,
   recordAutoDialAutoOutcomeAction,
+  recordDialHangupAction,
   resolveAutoDialNoAnswerAction,
   undoAutoDialAutoOutcomeAction,
 } from '../actions/auto-dial';
@@ -105,6 +108,11 @@ export const VOICEMAIL_NOTICE = 'Caixa postal: volta para a fila';
 /** Espera máxima pelo registro da IA antes de seguir como hoje (o motor nunca trava por causa dele). */
 const AUTO_OUTCOME_RECORD_TIMEOUT_MS = 4_000;
 export const AUTO_OUTCOME_UNDO_FAILED_MESSAGE = 'Não consegui desfazer. Registre o desfecho pela linha do tempo do lead.';
+export const WRONG_NUMBER_MARKED_MESSAGE = 'Número marcado como errado. O motor não liga mais para ele; o lead fica fora do motor até ter outro número.';
+export const WRONG_NUMBER_FAILED_MESSAGE = 'Não consegui marcar o número como errado. Tente de novo.';
+export const NO_DIALABLE_PHONE_MESSAGE = 'O número deste lead está marcado como errado. O lead fica fora do motor até ter outro número.';
+/** Tempo do "Desfazer" depois de marcar o número como errado. */
+export const WRONG_NUMBER_UNDO_MS = 8_000;
 export const AUTO_OUTCOME_EXPIRED_MESSAGE = 'O prazo para desfazer acabou. Registre o desfecho pela linha do tempo do lead.';
 export const AUTO_OUTCOME_TOO_LATE_MESSAGE = 'Desfeito no registro, mas a próxima ligação já começou. O cartão atual não foi alterado.';
 export const AUTO_OUTCOME_UNDONE_MESSAGE = 'Desfeito. Escolha o desfecho desta ligação.';
@@ -132,6 +140,7 @@ const REDIAL_REFUSALS: Partial<Record<AutoDialGateCode, string>> = {
   flag_off: 'A discagem está desligada.',
   live_mismatch: LIVE_MISMATCH_MESSAGE,
   card_changed: 'O número do lead mudou. Registre o desfecho e ligue pelo cadastro.',
+  no_dialable_phone: NO_DIALABLE_PHONE_MESSAGE,
 };
 const REDIAL_REFUSED_FALLBACK = 'O servidor recusou a religação. Tente de novo em instantes.';
 
@@ -144,6 +153,7 @@ const SKIP_CODES: ReadonlySet<AutoDialGateCode> = new Set<AutoDialGateCode>([
   'not_owner',
   'no_phone',
   'lead_unavailable',
+  'no_dialable_phone',
 ]);
 
 type CallPhase = 'idle' | 'awaiting-session' | 'connected' | 'ended';
@@ -199,6 +209,11 @@ export interface UseCockpitAutoDialResult {
    * caixa postal/não atendeu). O lead NÃO sai da sessão: segue a regra normal da fila. Simulado: só segue.
    */
   notConversation?: () => void;
+  /**
+   * Botão "Número errado" (flag `dialer_phone_rotation_v1`): marca o número desta ligação como errado (só para o lead),
+   * mostra o "Desfazer" e segue como "Não foi conversa". Ausente com a flag desligada.
+   */
+  wrongNumber?: () => Promise<void>;
   /**
    * "Ligar de novo" (a ligação caiu): em `awaiting-sdr`, liga agora para o mesmo número e, ao terminar (atendida ou não),
    * volta ao desfecho do MESMO lead. O desfecho passa para a ligação nova só se ela tiver conversa.
@@ -257,6 +272,9 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   // "IA registrou": só existe com a flag `call_outcome_auto_v1` (o servidor informa a cada lead escolhido).
   const [autoOutcomeState, setAutoOutcomeState] = useState<{ callId: string; label: string } | null>(null);
   const autoOutcomeEnabled = useRef(false);
+  // "Número errado" por número: o servidor informa a cada lead escolhido se a flag da org está ligada.
+  const [phoneFlags, setPhoneFlags] = useState(false);
+  const dialEndReported = useRef(new Set<string>());
   const autoOutcomeRecorded = useRef(new Set<string>());
   // Geração do Desfazer por ligação: cada Desfazer a incrementa. O registro automático da 3ª tentativa que já estava em
   // andamento sai quando a geração muda; um registro NOVO (o SDR escolheu "Não foi conversa" depois) segue normal.
@@ -381,6 +399,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     const data = result.data;
     if (data.status === 'ok') {
       autoOutcomeEnabled.current = data.autoOutcome === true;
+      setPhoneFlags(data.phoneFlags === true);
       const ctx = data.card.context;
       const next: CurrentLead = {
         leadId: ctx.leadId,
@@ -443,6 +462,10 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       dispatch({ type: 'dial_failed', message: LIVE_MISMATCH_MESSAGE });
       return;
     }
+    if (code === 'no_dialable_phone') {
+      // Todos os números do lead estão marcados como errados: avisa e o lead sai desta sessão (como os outros casos de pular).
+      toast.info(NO_DIALABLE_PHONE_MESSAGE);
+    }
     if (code === 'too_soon') {
       // Ligação sua recente ou sem término: espera e escolhe de novo (sem excluir o lead), até um limite.
       tooSoonRef.current += 1;
@@ -467,7 +490,15 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
    * A ligação NÃO foi atendida. 1ª/2ª do dia: espera e liga de novo para o mesmo lead. 3ª: caminho de sempre (grava).
    * A religação ("Ligar de novo") não entra em sequência, nem a ligação com causa de parada (ocupado, número errado...).
    */
+  /** Fim da ligação: o servidor decide se o número virou "ruim" sozinho (só sinal forte). Uma vez por ligação; nunca bloqueia o motor. */
+  const reportDialEnd = useEffectEvent((id: string | null) => {
+    if (!live || !phoneFlags || !id || dialEndReported.current.has(id)) return;
+    dialEndReported.current.add(id);
+    void recordDialHangupAction({ callId: id }).catch(() => undefined);
+  });
+
   const finishNoAnswer = useEffectEvent((endedCallId: string | null, cause: string | null = null) => {
+    reportDialEnd(endedCallId);
     const lead = current.current;
     const no = attemptNoRef.current;
     const stopped = cause !== null && SEQUENCE_STOP_HANGUP_CAUSES.has(cause);
@@ -916,6 +947,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
           return;
         }
         notConversationCalls.current.add(callId);
+        if (machine) reportDialEnd(callId);
         // Só máquina com confiança alta (o servidor confere de novo); atendida curta e o resto seguem como hoje.
         const recorded = machine && live && autoOutcomeEnabled.current ? await recordAutoOutcome(callId) : false;
         if (!recorded) setNoticeState({ callId, text: machine ? VOICEMAIL_NOTICE : NOT_ANSWERED_NOTICE });
@@ -957,7 +989,10 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
           if (!recorded) setNoticeState({ callId: id, text: r.data.prediction === 'voicemail' ? VOICEMAIL_NOTICE : NOT_ANSWERED_NOTICE });
           if (AUTO_CONCLUDE_NO_CONVERSATION) requestWebphoneAutoConclude(id);
           // Número inexistente não se insiste; nos outros casos o servidor só libera se a operadora não marcar atendida.
-          if (r.data.prediction === 'number_not_exist') dispatch(noAnswerEvent(attemptNoRef.current));
+          if (r.data.prediction === 'number_not_exist') {
+            reportDialEnd(id);
+            dispatch(noAnswerEvent(attemptNoRef.current));
+          }
           else finishNoAnswer(id);
           return;
         }
@@ -1198,6 +1233,24 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     dispatch({ type: 'not_conversation', attemptNo: attemptNoRef.current });
   }
 
+  /** Botão "Número errado": marca o número desta ligação (só para o lead), oferece Desfazer e segue como "Não foi conversa". */
+  async function wrongNumber() {
+    const lead = current.current;
+    if (!live || !phoneFlags || state.phase !== 'awaiting-sdr' || !lead || !callId) return;
+    if (concluded.current.has(lead.leadId) || concludedCalls.current.has(callId)) return;
+    const r = await markWrongNumberAction({ callId }).catch(() => null);
+    if (!r?.success || (r.data.status !== 'flagged' && r.data.status !== 'exists')) {
+      toast.error(WRONG_NUMBER_FAILED_MESSAGE);
+      return;
+    }
+    const flagId = r.data.status === 'flagged' ? r.data.flagId : null;
+    toast.success(WRONG_NUMBER_MARKED_MESSAGE, {
+      duration: WRONG_NUMBER_UNDO_MS,
+      ...(flagId ? { action: { label: 'Desfazer', onClick: () => void clearPhoneFlagAction({ flagId }).catch(() => undefined) } } : {}),
+    });
+    notConversation();
+  }
+
   function redial() {
     const lead = current.current;
     if (state.phase !== 'awaiting-sdr' || !lead || !callId) return;
@@ -1411,6 +1464,7 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     concludeExternally,
     scheduleCallback,
     notConversation: conversedBeforeRedial ? undefined : notConversation,
+    wrongNumber: live && phoneFlags && !conversedBeforeRedial ? wrongNumber : undefined,
     redial,
     skip,
     redialMessage,

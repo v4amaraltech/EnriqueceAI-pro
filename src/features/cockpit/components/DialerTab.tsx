@@ -226,6 +226,7 @@ export function DialerTabView({ engine, queue, onQueueChange, leadCardEnabled = 
               status={panelCard.context.company.status}
               actions={leadActions}
               onNotConversation={(engine as EngineWithNotConversation).notConversation}
+              onWrongNumber={engine.wrongNumber ? () => void engine.wrongNumber?.() : undefined}
               redialMessage={engine.redialMessage}
               onRedial={
                 engine.redial &&

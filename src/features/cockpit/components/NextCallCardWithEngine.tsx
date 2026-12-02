@@ -109,6 +109,7 @@ export function NextCallCardWithEngine({ card: serverCard, dialerProvider, autoD
               scheduleCallback={engine.scheduleCallback}
               attemptsToday={engine.attemptNo ?? 0}
               onNotConversation={(engine as EngineWithNotConversation).notConversation}
+              onWrongNumber={engine.wrongNumber ? () => void engine.wrongNumber?.() : undefined}
             />
           )}
         </section>
