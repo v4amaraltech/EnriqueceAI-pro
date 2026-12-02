@@ -57,7 +57,11 @@ export type CockpitAutoDialEvent =
   /** "Pular" durante a espera: vai ao próximo lead sem gravar nada. */
   | { type: 'skip' }
   /** O SDR disse que a ligação atendida NÃO foi conversa: segue o caminho da não atendida (1ª/2ª sem gravar, 3ª grava). */
-  | { type: 'not_conversation'; attemptNo: number };
+  | { type: 'not_conversation'; attemptNo: number }
+  /** "IA registrou: X — Desfazer": o SDR desfez o registro; volta à tela de desfecho do mesmo lead (quem confere o lead é o hook). */
+  | { type: 'undo_auto_outcome' }
+  /** Troca os segundos da contagem em curso (o aviso "IA registrou" dura mais que os 5 s padrão). */
+  | { type: 'countdown_seconds'; seconds: number };
 
 /** D8 / FR-1: o motor SEMPRE começa Desligado ao carregar; nada é lembrado entre recarregamentos. */
 export const initialCockpitAutoDialState: CockpitAutoDialState = initialAutoDialState;
@@ -69,6 +73,8 @@ const CAN_BLOCK: ReadonlySet<string> = new Set(['countdown', 'dialing', 'advanci
 const CALL_ON_AIR: ReadonlySet<string> = new Set(['awaiting-session', 'in-call']);
 /** Ligação já terminou; o motor espera o desfecho. */
 const CALL_ENDED: ReadonlySet<string> = new Set(['resolving', 'awaiting-sdr', 'auto-completing', 'retry-wait']);
+/** Fases em que "IA registrou" ainda aparece e o Desfazer vale: depois da ligação e ANTES da próxima discagem. */
+export const AUTO_OUTCOME_UNDO_PHASES: ReadonlySet<string> = new Set(['advancing', 'countdown', 'auto-completing', 'waiting', 'retry-wait']);
 
 /**
  * Religação: um desvio que SEMPRE volta para o desfecho do mesmo lead. Nunca passa por `auto-completing`, `advancing`,
@@ -107,6 +113,13 @@ function reduceRedial(state: CockpitAutoDialState, from: AwaitingReason, event: 
 }
 
 export function reduceCockpitAutoDial(state: CockpitAutoDialState, event: CockpitAutoDialEvent): CockpitAutoDialState {
+  // Desfazer o "IA registrou": só antes da próxima discagem e fora de religação. Em `dialing`/`in-call` é ignorado.
+  if (event.type === 'undo_auto_outcome') {
+    return AUTO_OUTCOME_UNDO_PHASES.has(state.phase) && !state.redialFrom ? { phase: 'awaiting-sdr', reason: 'answered' } : state;
+  }
+  if (event.type === 'countdown_seconds') {
+    return state.phase === 'countdown' && !state.redialFrom ? { phase: 'countdown', secondsLeft: Math.max(1, Math.floor(event.seconds)) } : state;
+  }
   // Conclusão pelo painel (Desqualificar / Agendar): o clique do SDR já é o desfecho (decisão do usuário).
   // Em ligação → espera ela terminar (sem derrubar); depois do fim → segue já. Fora disso é ignorada.
   if (event.type === 'concluded_externally') {

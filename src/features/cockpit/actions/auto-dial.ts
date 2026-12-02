@@ -20,9 +20,13 @@ import type {
   AutoDialDialResult,
   AutoDialNextResult,
   AutoDialNoAnswerResult,
+  AutoOutcomeRecordResult,
+  AutoOutcomeUndoResult,
 } from '../auto-dial.types';
 import type { CockpitViewer } from '../types';
+import { isCallOutcomeAutoEnabled } from '../services/call-outcome-auto-flag';
 import { isCockpitAutoDialEnabled, isCockpitAutoDialLive } from '../services/cockpit-auto-dial-flag';
+import { cancelMotorAutoOutcome, recordMotorAutoOutcome, undoMotorAutoOutcome } from '../services/cockpit-auto-outcome.service';
 import { classifyMotorAnsweredCall, concludeMotorCallExternally, confirmMotorOutcome, readMotorCarrierHangup, resolveMotorNoAnswer } from '../services/cockpit-auto-dial-outcome.service';
 import { AUTO_DIAL_METADATA_KEY, checkDialGate, countMotorCallsToday, loadMotorHolidays, pickAutoDialLead } from '../services/cockpit-auto-dial.service';
 import { armCockpitCallOutcome } from '../services/call-outcome.service';
@@ -68,7 +72,7 @@ const dialSchema = z.object({
   expectPhone: z.string().max(40).optional(),
 });
 const callSchema = z.object({ callId: uuid });
-const noAnswerSchema = z.object({ callId: uuid, notConversation: z.boolean().optional() });
+const noAnswerSchema = z.object({ callId: uuid, notConversation: z.boolean().optional(), bySdr: z.boolean().optional() });
 const concludeSchema = z.object({ callId: uuid, kind: z.enum(['scheduled', 'lost', 'callback', 'referred']) });
 const confirmSchema = z.object({
   callId: uuid,
@@ -139,7 +143,16 @@ export async function getNextAutoDialCardAction(input: unknown): Promise<ActionR
   const leadCardExtras = await loadLeadCardExtras({ client, orgId, leadId: picked.leadId, currentUserId: userId });
   return {
     success: true,
-    data: { status: 'ok', card: card.data, tier: picked.tier, live: await isCockpitAutoDialLive(scope), leadCardExtras, queue: parsed.data.queue },
+    data: {
+      status: 'ok',
+      card: card.data,
+      tier: picked.tier,
+      live: await isCockpitAutoDialLive(scope),
+      leadCardExtras,
+      queue: parsed.data.queue,
+      // "IA registrou" liga por org (call_outcome_auto_v1); desligada ou erro de leitura = o campo nem existe.
+      ...((await isCallOutcomeAutoEnabled(scope).catch(() => false)) ? { autoOutcome: true } : {}),
+    },
   };
 }
 
@@ -221,7 +234,9 @@ export async function resolveAutoDialNoAnswerAction(input: unknown): Promise<Act
   const { orgId, userId, supabase } = auth.data;
   if (!(await isCockpitAutoDialEnabled({ orgId, userId }))) return { success: true, data: { status: 'refused' } };
 
-  const r = await resolveMotorNoAnswer({ supabase, orgId, userId, callId: parsed.data.callId, now: new Date(), notConversation: parsed.data.notConversation });
+  // "IA registrou" ligado para a org: o serviço anota o que o motor gravou, para o Desfazer reverter. Desligado: igual a hoje.
+  const trackAutoOutcome = await isCallOutcomeAutoEnabled({ orgId, userId }).catch(() => false);
+  const r = await resolveMotorNoAnswer({ supabase, orgId, userId, callId: parsed.data.callId, now: new Date(), notConversation: parsed.data.notConversation, ...(parsed.data.bySdr ? { bySdr: true } : {}), ...(trackAutoOutcome ? { trackAutoOutcome: true } : {}) });
   if (r.status === 'error') return { success: false, error: 'Falha ao registrar a ligação não atendida' };
   return { success: true, data: r };
 }
@@ -295,4 +310,52 @@ export async function concludeAutoDialCallAction(input: unknown): Promise<Action
   const r = await concludeMotorCallExternally({ supabase, orgId, userId, callId: parsed.data.callId, kind: parsed.data.kind });
   if (r.status === 'error') return { success: false, error: 'Falha ao registrar o desfecho da ligação' };
   return { success: true, data: r };
+}
+
+/**
+ * "IA registrou": grava o marcador quando a escuta/regra do motor tem base (máquina com confiança alta). Com a flag
+ * desligada recusa sem tocar em nada. Conversa, confiança baixa e atendida curta devolvem `none` e não gravam.
+ */
+export async function recordAutoDialAutoOutcomeAction(input: unknown): Promise<ActionResult<AutoOutcomeRecordResult>> {
+  const parsed = callSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: 'Dados inválidos' };
+
+  const auth = await getAuthOrgIdResult();
+  if (!auth.success) return auth;
+  const { orgId, userId, supabase } = auth.data;
+  if (!(await isCallOutcomeAutoEnabled({ orgId, userId }))) return { success: true, data: { status: 'refused' } };
+
+  const r = await recordMotorAutoOutcome({ supabase, orgId, userId, callId: parsed.data.callId, now: new Date() });
+  if (r.status === 'error') return { success: false, error: 'Falha ao registrar o resultado da IA' };
+  return { success: true, data: r };
+}
+
+/** Desfazer o registro da IA (até 30 min, uma vez). Só limpa o desfecho que a própria IA/motor gravou. */
+export async function undoAutoDialAutoOutcomeAction(input: unknown): Promise<ActionResult<AutoOutcomeUndoResult>> {
+  const parsed = callSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: 'Dados inválidos' };
+
+  const auth = await getAuthOrgIdResult();
+  if (!auth.success) return auth;
+  const { orgId, userId, supabase } = auth.data;
+  if (!(await isCallOutcomeAutoEnabled({ orgId, userId }))) return { success: true, data: { status: 'refused' } };
+
+  const r = await undoMotorAutoOutcome({ supabase, orgId, userId, callId: parsed.data.callId, now: new Date() });
+  if (r.status === 'error') return { success: false, error: 'Falha ao desfazer o registro da IA' };
+  return { success: true, data: r };
+}
+
+/** O hook desistiu de mostrar o "IA registrou" (demora ou mudança de fluxo): marca como não mostrado, para não contar. */
+export async function cancelAutoDialAutoOutcomeAction(input: unknown): Promise<ActionResult<{ cancelled: boolean }>> {
+  const parsed = callSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: 'Dados inválidos' };
+
+  const auth = await getAuthOrgIdResult();
+  if (!auth.success) return auth;
+  const { orgId, userId, supabase } = auth.data;
+  if (!(await isCallOutcomeAutoEnabled({ orgId, userId }))) return { success: true, data: { cancelled: false } };
+
+  const r = await cancelMotorAutoOutcome({ supabase, orgId, userId, callId: parsed.data.callId, now: new Date() });
+  if (r.status === 'error') return { success: false, error: 'Falha ao cancelar o registro da IA' };
+  return { success: true, data: { cancelled: r.status === 'cancelled' } };
 }

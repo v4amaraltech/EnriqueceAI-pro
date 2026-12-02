@@ -117,4 +117,34 @@ describe('CockpitAutoDialBar', () => {
     expect(e.pause).toHaveBeenCalledTimes(1);
     expect(e.stop).toHaveBeenCalledTimes(1);
   });
+
+  it('IA registrou: texto exato e botão Desfazer; o clique chama undoAutoOutcome', () => {
+    const undo = vi.fn(async () => undefined);
+    const e = engine({ phase: 'countdown', secondsLeft: 8 }, { autoOutcome: { label: 'Caixa postal', text: 'IA registrou: Caixa postal · volta para a fila' }, undoAutoOutcome: undo });
+    render(<CockpitAutoDialBar engine={e} sessionCalls={1} />);
+    expect(screen.getByTestId('auto-outcome-text').textContent).toBe('IA registrou: Caixa postal · volta para a fila');
+    expect(status()).toBe('Discando em 8 s');
+    fireEvent.click(screen.getByTestId('auto-outcome-undo'));
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+
+  it('sem autoOutcome (flag desligada ou conversa): sem texto e sem botão, mas a região de aviso continua montada', () => {
+    render(<CockpitAutoDialBar engine={engine({ phase: 'countdown', secondsLeft: 5 })} sessionCalls={1} />);
+    expect(screen.queryByTestId('auto-outcome-undo')).toBeNull();
+    const region = screen.getByTestId('auto-outcome-text');
+    expect(region.getAttribute('aria-live')).toBe('polite');
+    expect(region.textContent).toBe('');
+  });
+
+  it('a mesma região aria-live recebe o texto (não é remontada) e o Desfazer cita o prazo', () => {
+    const withIa = { autoOutcome: { label: 'Caixa postal', text: 'IA registrou: Caixa postal · volta para a fila' }, undoAutoOutcome: vi.fn(async () => undefined) };
+    const { rerender } = render(<CockpitAutoDialBar engine={engine({ phase: 'countdown', secondsLeft: 8 })} sessionCalls={1} />);
+    const before = screen.getByTestId('auto-outcome-text');
+    rerender(<CockpitAutoDialBar engine={engine({ phase: 'countdown', secondsLeft: 8 }, withIa)} sessionCalls={1} />);
+    expect(screen.getByTestId('auto-outcome-text')).toBe(before);
+    expect(before.textContent).toBe('IA registrou: Caixa postal · volta para a fila');
+    expect(screen.getByTestId('auto-outcome-undo').getAttribute('aria-label')).toBe('Desfazer registro da IA, disponível por 8 segundos');
+    rerender(<CockpitAutoDialBar engine={engine({ phase: 'waiting', until: 1 }, withIa)} sessionCalls={1} />);
+    expect(screen.getByTestId('auto-outcome-undo').getAttribute('aria-label')).toBe('Desfazer registro da IA, disponível até a próxima ligação');
+  });
 });
