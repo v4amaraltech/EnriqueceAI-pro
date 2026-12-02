@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const events = vi.hoisted(() => ({ logLeadEvent: vi.fn(() => Promise.resolve()) }));
 vi.mock('@/features/leads/actions/log-lead-event', () => events);
+const flag = vi.hoisted(() => ({ isCallbackCalendarSyncEnabled: vi.fn() }));
+const sync = vi.hoisted(() => ({ syncReturnEvent: vi.fn(), removeReturnEvent: vi.fn() }));
+vi.mock('@/features/integrations/services/callback-calendar-flag', () => flag);
+vi.mock('@/features/integrations/services/callback-calendar-sync.service', () => sync);
 
 import { loadPendingReturns, scheduleCallbackActivity } from './schedule-callback.service';
 
@@ -9,7 +13,13 @@ type Op = { table: string; op: string; payload?: Record<string, unknown>; filter
 
 function fakeSupabase(
   updateResults: Array<Array<{ id: string; cadence_id: string }>>,
-  inherit: { previous?: { contact_id: string }; contact?: { id: string }; fails?: boolean } = {},
+  inherit: {
+    previous?: { contact_id: string };
+    contact?: { id: string };
+    fails?: boolean;
+    previousReturns?: Array<{ id: string; calendar_event_id: string | null }>;
+    previousReturnsError?: boolean;
+  } = {},
 ) {
   const ops: Op[] = [];
   let enrollmentUpdates = 0;
@@ -17,7 +27,13 @@ function fakeSupabase(
     from(table: string) {
       const op: Op = { table, op: 'select', filters: [] };
       const chain: Record<string, unknown> = {};
+      let selectedCols = '';
       const result = () => {
+        if (table === 'scheduled_activities' && op.op === 'select' && selectedCols.includes('calendar_event_id')) {
+          return inherit.previousReturnsError
+            ? { data: null, error: { message: 'column scheduled_activities.calendar_event_id does not exist' } }
+            : { data: inherit.previousReturns ?? [], error: null };
+        }
         if (op.op === 'insert') return { data: { id: 'sa-1' }, error: null };
         if (table === 'cadence_enrollments' && op.op === 'update') return { data: updateResults[enrollmentUpdates++] ?? [], error: null };
         return { data: null, error: null };
@@ -28,7 +44,10 @@ function fakeSupabase(
           return chain;
         };
       }
-      chain.select = () => chain;
+      chain.select = (cols?: string) => {
+        selectedCols = cols ?? '';
+        return chain;
+      };
       chain.maybeSingle = () => {
         if (inherit.fails) return Promise.reject(new Error('boom'));
         return Promise.resolve({ data: (table === 'lead_contacts' ? inherit.contact : inherit.previous) ?? null, error: null });
@@ -131,5 +150,61 @@ describe('loadPendingReturns', () => {
   it('erro de leitura devolve null', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(await loadPendingReturns(fake({ data: null, error: { message: 'x' } }).client, 'org', 'lead-1')).toBeNull();
+  });
+});
+
+describe('scheduleCallbackActivity × agenda (retorno da IA)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    flag.isCallbackCalendarSyncEnabled.mockResolvedValue(false);
+    sync.syncReturnEvent.mockResolvedValue({ status: 'created' });
+    sync.removeReturnEvent.mockResolvedValue({ status: 'removed' });
+  });
+
+  const cancelOp = (ops: Op[]) => ops.find((o) => o.table === 'scheduled_activities' && o.op === 'update' && o.payload?.status === 'cancelled');
+
+  it('o cancelamento dos retornos anteriores agora filtra a org (antes só filtrava o lead)', async () => {
+    const { client, ops } = fakeSupabase([[], []]);
+    await scheduleCallbackActivity(client as never, input);
+    const cancel = cancelOp(ops)!;
+    expect(cancel.filters).toContainEqual(['eq', 'org_id', 'org']);
+    expect(cancel.filters).toContainEqual(['eq', 'lead_id', 'lead-1']);
+    expect(cancel.filters).toContainEqual(['neq', 'id', 'sa-1']);
+  });
+
+  it('CHAVE DESLIGADA: igual a antes — nem lê a coluna nova nem fala com a agenda', async () => {
+    const { client, ops } = fakeSupabase([[], []]);
+    await scheduleCallbackActivity(client as never, input);
+    expect(sync.syncReturnEvent).not.toHaveBeenCalled();
+    expect(sync.removeReturnEvent).not.toHaveBeenCalled();
+    expect(JSON.stringify(ops)).not.toContain('calendar_event_id');
+  });
+
+  it('CHAVE LIGADA: cria o evento do retorno da IA (id do retorno novo) e apaga o dos substituídos que tinham evento', async () => {
+    flag.isCallbackCalendarSyncEnabled.mockResolvedValue(true);
+    const { client } = fakeSupabase([[], []], { previousReturns: [{ id: 'old-1', calendar_event_id: 'ret000a' }, { id: 'old-2', calendar_event_id: null }] });
+    const r = await scheduleCallbackActivity(client as never, input);
+    expect(r.id).toBe('sa-1');
+    expect(flag.isCallbackCalendarSyncEnabled).toHaveBeenCalledWith({ orgId: 'org', userId: 'u1' });
+    expect(sync.removeReturnEvent).toHaveBeenCalledTimes(1);
+    expect(sync.removeReturnEvent).toHaveBeenCalledWith(client, 'old-1');
+    expect(sync.syncReturnEvent).toHaveBeenCalledTimes(1);
+    expect(sync.syncReturnEvent).toHaveBeenCalledWith(client, 'sa-1');
+  });
+
+  it('falha ao ler os anteriores (coluna ausente): o retorno é criado, o evento novo tenta, nada é apagado e não lança', async () => {
+    flag.isCallbackCalendarSyncEnabled.mockResolvedValue(true);
+    const { client } = fakeSupabase([[], []], { previousReturnsError: true });
+    await expect(scheduleCallbackActivity(client as never, input)).resolves.toMatchObject({ id: 'sa-1' });
+    expect(sync.removeReturnEvent).not.toHaveBeenCalled();
+    expect(sync.syncReturnEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pausa da cadência e a timeline não dependem da agenda (o serviço da agenda nunca lança, e o retorno já está gravado)', async () => {
+    flag.isCallbackCalendarSyncEnabled.mockResolvedValue(true);
+    sync.syncReturnEvent.mockResolvedValue({ status: 'failed' });
+    const { client } = fakeSupabase([[{ id: 'e1', cadence_id: 'c1' }], []]);
+    const r = await scheduleCallbackActivity(client as never, input);
+    expect(r).toEqual({ id: 'sa-1', cadencePausedUntil: '2026-11-09T12:00:00.000Z' });
   });
 });

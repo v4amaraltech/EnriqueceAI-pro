@@ -13,6 +13,8 @@ import { createServiceRoleClient } from '@/lib/supabase/service';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAppUrl } from '@/lib/utils/app-url';
 import { getCalendarConnection, createCalendarEvent } from '@/features/integrations/services/calendar.service';
+import { isCallbackCalendarSyncEnabled } from '@/features/integrations/services/callback-calendar-flag';
+import { removeReturnEvent, syncReturnEvent } from '@/features/integrations/services/callback-calendar-sync.service';
 import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
 
 import { cadenceResumeAfterReturn } from '../utils/callback-resume';
@@ -96,12 +98,30 @@ export async function scheduleActivity(
   // amanhã"), os retornos pendentes anteriores do mesmo lead saem da fila — o
   // mais recente vence. Exclui a linha recém-inserida via .neq('id', data.id).
   // Desacoplado do encerramento de cadência abaixo.
+  // Com a chave `callback_calendar_sync_v1` ligada, anota quais retornos substituídos têm evento no Google para apagá-los
+  // (a coluna `calendar_event_id` só é lida com a chave ligada; coluna ausente = segue sem apagar). Desligada: igual a hoje.
+  const syncOn = await isCallbackCalendarSyncEnabled({ orgId, userId });
+  const replacedWithEvent: string[] = [];
+  if (syncOn) {
+    const { data: previous, error: previousError } = (await from(serviceClient, 'scheduled_activities' as never)
+      .select('id, calendar_event_id')
+      .eq('org_id', orgId)
+      .eq('lead_id', leadId)
+      .eq('status', 'pending')
+      .neq('id', data.id)) as { data: Array<{ id: string; calendar_event_id: string | null }> | null; error: { message: string } | null };
+    if (previousError) console.error('[schedule-activity] retornos anteriores (agenda):', previousError.message, 'leadId=', leadId);
+    for (const p of previous ?? []) if (p.calendar_event_id) replacedWithEvent.push(p.id);
+  }
+
   await from(serviceClient, 'scheduled_activities' as never)
     .update({ status: 'cancelled' } as Record<string, unknown>)
     .eq('org_id', orgId)
     .eq('lead_id', leadId)
     .eq('status', 'pending')
     .neq('id', data.id);
+
+  // O retorno substituído sai da agenda também (melhor esforço; a rotina confere depois).
+  for (const id of replacedWithEvent) await removeReturnEvent(serviceClient, id);
 
   // Encerrar a cadência ao agendar um retorno NÃO acontece mais por padrão:
   // isso jogava o lead no limbo (cadência morta ao marcar um follow-up — ex.
@@ -142,13 +162,27 @@ export async function scheduleActivity(
       metadata: { system_event: 'activity_scheduled', scheduled_activity_id: data.id },
     } as Record<string, unknown>);
 
-  // Create Google Calendar event
+  // Create Google Calendar event. Chave ligada: UM evento por retorno, com id determinístico guardado na coluna, sem
+  // convidados e sem avisos (substitui a criação antiga, nunca soma). Chave desligada, ou coluna ainda ausente: o caminho
+  // antigo, exatamente como era.
   let calendarFailed = false;
-  try {
-    await createCalendarEventForActivity(userId, orgId, leadId, channelLabel, scheduledAt, notes);
-  } catch (err) {
-    console.warn('[schedule-activity] Calendar event failed:', err);
-    calendarFailed = true;
+  let syncedByRoutine = false;
+  if (syncOn) {
+    const synced = await syncReturnEvent(serviceClient, data.id);
+    // `column_missing` (migration ainda não aplicada) e `skipped_old` (sem corte configurado ou retorno anterior ao corte):
+    // segue o caminho antigo, como hoje.
+    if (synced.status !== 'column_missing' && synced.status !== 'skipped_old') {
+      syncedByRoutine = true;
+      calendarFailed = synced.status === 'failed';
+    }
+  }
+  if (!syncedByRoutine) {
+    try {
+      await createCalendarEventForActivity(userId, orgId, leadId, channelLabel, scheduledAt, notes);
+    } catch (err) {
+      console.warn('[schedule-activity] Calendar event failed:', err);
+      calendarFailed = true;
+    }
   }
 
   revalidatePath('/atividades');

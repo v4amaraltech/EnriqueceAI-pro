@@ -8,7 +8,10 @@ import type { ActionResult } from '@/lib/actions/action-result';
 import { handleQueryError } from '@/lib/actions/handle-error';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
+import { createServiceRoleClient } from '@/lib/supabase/service';
 
+import { isCallbackCalendarSyncEnabled } from '@/features/integrations/services/callback-calendar-flag';
+import { syncReturnEvent } from '@/features/integrations/services/callback-calendar-sync.service';
 import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
 
 const schema = z.object({
@@ -92,6 +95,14 @@ export async function postponeScheduledActivity(
       message: `Atividade agendada (${scheduled.channel}) adiada em 2h`,
       metadata: { scheduled_at: newTime },
     });
+  }
+
+  // Chave `callback_calendar_sync_v1` ligada: o evento do retorno vai para o horário novo (PATCH; apagado no Google =
+  // recria). Melhor esforço: nunca desfaz o adiamento. Desligada: igual a hoje.
+  if (await isCallbackCalendarSyncEnabled({ orgId, userId })) {
+    // Com a org da SESSÃO: o UUID de um retorno de outra org não é ressincronizado. Retorno anterior ao corte da chave segue
+    // como hoje (o evento antigo não é tocado).
+    await syncReturnEvent(createServiceRoleClient(), scheduledActivityId, { orgId });
   }
 
   revalidatePath('/atividades');
