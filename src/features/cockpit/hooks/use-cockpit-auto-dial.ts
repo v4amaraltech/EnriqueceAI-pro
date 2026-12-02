@@ -28,11 +28,16 @@ import {
   dialAutoLeadAction,
   getAutoDialCarrierHangupAction,
   getNextAutoDialCardAction,
+  cancelAutoDialAutoOutcomeAction,
+  recordAutoDialAutoOutcomeAction,
   resolveAutoDialNoAnswerAction,
+  undoAutoDialAutoOutcomeAction,
 } from '../actions/auto-dial';
 import type { AutoDialBlockCode, AutoDialGateCode, AutoDialLeadCardExtras } from '../auto-dial.types';
 import type { NextCallCardData } from '../types';
+import { AUTO_OUTCOME_COUNTDOWN_SECONDS, autoOutcomeText } from '../utils/auto-outcome';
 import {
+  AUTO_OUTCOME_UNDO_PHASES,
   describeCockpitAutoDial,
   initialCockpitAutoDialState,
   noAnswerEvent,
@@ -97,6 +102,12 @@ const ANSWERED_VERDICT_RETRY_MS = 2_000;
 /** Avisos curtos na barra quando o lead volta para a fila sozinho. */
 export const NOT_ANSWERED_NOTICE = 'Não atendeu: volta para a fila';
 export const VOICEMAIL_NOTICE = 'Caixa postal: volta para a fila';
+/** Espera máxima pelo registro da IA antes de seguir como hoje (o motor nunca trava por causa dele). */
+const AUTO_OUTCOME_RECORD_TIMEOUT_MS = 4_000;
+export const AUTO_OUTCOME_UNDO_FAILED_MESSAGE = 'Não consegui desfazer. Registre o desfecho pela linha do tempo do lead.';
+export const AUTO_OUTCOME_EXPIRED_MESSAGE = 'O prazo para desfazer acabou. Registre o desfecho pela linha do tempo do lead.';
+export const AUTO_OUTCOME_TOO_LATE_MESSAGE = 'Desfeito no registro, mas a próxima ligação já começou. O cartão atual não foi alterado.';
+export const AUTO_OUTCOME_UNDONE_MESSAGE = 'Desfeito. Escolha o desfecho desta ligação.';
 
 /** Mensagens da religação ("Ligar de novo"). A tela continua no desfecho do mesmo lead em todos os casos. */
 export const REDIAL_PREVIOUS_ALIVE_MESSAGE = 'A ligação anterior ainda está ativa. Desligue antes de ligar de novo.';
@@ -199,6 +210,13 @@ export interface UseCockpitAutoDialResult {
   redialMessage?: string | null;
   /** Aviso curto da última ligação que voltou para a fila sozinha (já somado ao `statusText` durante a contagem). */
   notice?: string | null;
+  /**
+   * "IA registrou: <resultado> · volta para a fila" (flag `call_outcome_auto_v1`). Aparece depois da ligação e SOME quando a
+   * próxima discagem começa. Flag desligada = sempre null.
+   */
+  autoOutcome?: { text: string; label: string } | null;
+  /** Desfaz o "IA registrou" e volta à tela de desfecho do mesmo lead. Só antes da próxima discagem. */
+  undoAutoOutcome?: () => Promise<void>;
 }
 
 interface CurrentLead {
@@ -236,6 +254,25 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   const [callPhase, setCallPhase] = useState<CallPhase>('idle');
   // Aviso "volta para a fila": só vale para a ligação (callId) que o gerou; some sozinho quando a próxima nasce.
   const [noticeState, setNoticeState] = useState<{ callId: string | null; text: string } | null>(null);
+  // "IA registrou": só existe com a flag `call_outcome_auto_v1` (o servidor informa a cada lead escolhido).
+  const [autoOutcomeState, setAutoOutcomeState] = useState<{ callId: string; label: string } | null>(null);
+  const autoOutcomeEnabled = useRef(false);
+  const autoOutcomeRecorded = useRef(new Set<string>());
+  // Geração do Desfazer por ligação: cada Desfazer a incrementa. O registro automático da 3ª tentativa que já estava em
+  // andamento sai quando a geração muda; um registro NOVO (o SDR escolheu "Não foi conversa" depois) segue normal.
+  const autoOutcomeGen = useRef(new Map<string, number>());
+  const autoOutcomeGenOf = (id: string) => autoOutcomeGen.current.get(id) ?? 0;
+  const autoOutcomeExtended = useRef<string | null>(null);
+  // Lead (e cartão) da ligação registrada: o Desfazer volta a ele mesmo que o próximo já tenha sido carregado.
+  const autoOutcomeSnapshot = useRef<{
+    callId: string;
+    lead: CurrentLead | null;
+    card: NextCallCardData | null;
+    tier: CockpitTier | null;
+    extras: AutoDialLeadCardExtras | null;
+  } | null>(null);
+  // Muda a cada Desfazer: uma busca de "próximo lead" que estava no ar não pode sobrescrever o lead restaurado.
+  const loadEpoch = useRef(0);
 
   const webphone = useApi4ComWebphone();
 
@@ -259,6 +296,9 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   const callbackScheduledCalls = useRef(new Set<string>());
   // Ligações atendidas que viraram "não atendida" (veredito ou "Não foi conversa"): o servidor precisa saber.
   const notConversationCalls = useRef(new Set<string>());
+  // Ligações em que o SDR clicou "Não foi conversa" (com a flag ligada): o servidor trata como escolha dele, que vale mesmo
+  // depois de um Desfazer. As marcas automáticas (veredito, escuta) NÃO entram aqui e continuam recusadas depois do Desfazer.
+  const sdrChoseCalls = useRef(new Set<string>());
   // Ligações decididas pela escuta (auto_hangup): o webhook com hangup_cause pode levar ~45 s, então o 3º `no_answer` espera mais.
   const carrierHangupCalls = useRef(new Set<string>());
   const pendingConclusion = useRef<{ callId: string | null; kind: ExternalConclusionKind } | null>(null);
@@ -299,19 +339,48 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
   // Próximo lead (servidor): a cada volta à contagem
   // ---------------------------------------------------------------------------
 
+  /**
+   * "IA registrou": pede ao servidor o registro (ele recalcula o veredito) e guarda o lead para o Desfazer. Só com a
+   * flag ligada e ligação real; devolve true se a IA registrou. Erro, demora ou "sem base" = false e o motor segue como hoje.
+   */
+  const recordAutoOutcome = useEffectEvent(async (id: string): Promise<boolean> => {
+    if (!live || !autoOutcomeEnabled.current || autoOutcomeRecorded.current.has(id)) return false;
+    autoOutcomeRecorded.current.add(id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const r = await Promise.race([
+      recordAutoDialAutoOutcomeAction({ callId: id }).catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), AUTO_OUTCOME_RECORD_TIMEOUT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (!r?.success || r.data.status !== 'recorded') {
+      // Demorou, falhou ou o servidor não tinha base. Se o registro ainda chegar ao banco depois, ele fica marcado como
+      // "não mostrado" (a medição não conta como "IA registrou"). Só na demora/erro; `none` e `refused` não gravaram nada.
+      if (!r?.success) void cancelAutoDialAutoOutcomeAction({ callId: id }).catch(() => undefined);
+      return false;
+    }
+    autoOutcomeSnapshot.current = { callId: id, lead: current.current, card, tier, extras: leadCardExtras };
+    setAutoOutcomeState({ callId: id, label: r.data.label });
+    return true;
+  });
+
   const loadNext = useEffectEvent(async (): Promise<CurrentLead | null> => {
+    const epoch = loadEpoch.current;
     const result = await getNextAutoDialCardAction({
       ...(queue === 'recovery' ? { queue } : {}),
       excludeLeadIds: [...excluded.current],
       ...(ignoreContact.current.size ? { ignoreContactLeadIds: [...ignoreContact.current] } : {}),
       ...(live ? {} : { simulatedAttempts: simulatedAttempts.current }),
     }).catch(() => null);
+    if (epoch !== loadEpoch.current) return null; // o SDR desfez o "IA registrou" enquanto o lead carregava
     if (!result || !result.success) {
       dispatch({ type: 'pause', reason: 'blocked', message: result && !result.success ? result.error : 'Falha ao escolher o próximo lead' });
       return null;
     }
     const data = result.data;
     if (data.status === 'ok') {
+      autoOutcomeEnabled.current = data.autoOutcome === true;
       const ctx = data.card.context;
       const next: CurrentLead = {
         leadId: ctx.leadId,
@@ -847,7 +916,9 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
           return;
         }
         notConversationCalls.current.add(callId);
-        setNoticeState({ callId, text: machine ? VOICEMAIL_NOTICE : NOT_ANSWERED_NOTICE });
+        // Só máquina com confiança alta (o servidor confere de novo); atendida curta e o resto seguem como hoje.
+        const recorded = machine && live && autoOutcomeEnabled.current ? await recordAutoOutcome(callId) : false;
+        if (!recorded) setNoticeState({ callId, text: machine ? VOICEMAIL_NOTICE : NOT_ANSWERED_NOTICE });
         dispatch(noAnswerEvent(attemptNoRef.current));
       })();
       return () => {
@@ -878,9 +949,12 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
         if (cancelled) return;
         // Só vale a marca que a escuta grava quando REALMENTE desligou (frase + predição de operadora + confiança >= 0,84).
         if (r?.success && r.data.status === 'auto_hangup') {
+          // As marcas vêm ANTES de esperar o registro (como era síncrono): se o webhook chegar nessa janela, a ligação segue
+          // como "não conversa" do mesmo jeito, e o marcador da IA nunca fica numa ligação que seguiu como conversa.
           notConversationCalls.current.add(id);
           carrierHangupCalls.current.add(id);
-          setNoticeState({ callId: id, text: r.data.prediction === 'voicemail' ? VOICEMAIL_NOTICE : NOT_ANSWERED_NOTICE });
+          const recorded = live && autoOutcomeEnabled.current ? await recordAutoOutcome(id) : false;
+          if (!recorded) setNoticeState({ callId: id, text: r.data.prediction === 'voicemail' ? VOICEMAIL_NOTICE : NOT_ANSWERED_NOTICE });
           if (AUTO_CONCLUDE_NO_CONVERSATION) requestWebphoneAutoConclude(id);
           // Número inexistente não se insiste; nos outros casos o servidor só libera se a operadora não marcar atendida.
           if (r.data.prediction === 'number_not_exist') dispatch(noAnswerEvent(attemptNoRef.current));
@@ -920,13 +994,15 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
       dispatch({ type: 'completed' });
       return;
     }
+    const gen = autoOutcomeGenOf(callId);
     const maxRetries = carrierHangupCalls.current.has(callId) ? Math.ceil(COCKPIT_ANSWER_TIMEOUT_MS / NO_ANSWER_RETRY_MS) : NO_ANSWER_MAX_RETRIES;
     for (let i = 0; i <= maxRetries; i++) {
       // O SDR concluiu o lead pelo painel no meio: nada de `no_answer` para ele (o desfecho já é o da conclusão).
-      if (concludedCalls.current.has(callId)) return;
+      if (concludedCalls.current.has(callId) || autoOutcomeGenOf(callId) !== gen) return;
       const forced = notConversationCalls.current.has(callId);
-      const r = await resolveAutoDialNoAnswerAction(forced ? { callId, notConversation: true } : { callId }).catch(() => null);
-      if (concludedCalls.current.has(callId)) return;
+      const bySdr = autoOutcomeEnabled.current && sdrChoseCalls.current.has(callId);
+      const r = await resolveAutoDialNoAnswerAction(forced ? { callId, notConversation: true, ...(bySdr ? { bySdr: true } : {}) } : { callId }).catch(() => null);
+      if (concludedCalls.current.has(callId) || autoOutcomeGenOf(callId) !== gen) return;
       if (r?.success && (r.data.status === 'recorded' || r.data.status === 'not_last')) {
         dispatch({ type: 'completed' });
         return;
@@ -1048,6 +1124,63 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     dispatch({ type: 'concluded_externally' });
   }
 
+  // "IA registrou": a contagem até a próxima ligação dura 8 s (em vez de 5) para dar tempo de ler e desfazer.
+  const autoOutcomeShown = autoOutcomeState !== null && autoOutcomeState.callId === callId && AUTO_OUTCOME_UNDO_PHASES.has(state.phase);
+  useEffect(() => {
+    if (state.phase !== 'countdown' || !autoOutcomeShown || !autoOutcomeState) return;
+    if (autoOutcomeExtended.current === autoOutcomeState.callId) return;
+    autoOutcomeExtended.current = autoOutcomeState.callId;
+    dispatch({ type: 'countdown_seconds', seconds: AUTO_OUTCOME_COUNTDOWN_SECONDS });
+  }, [state.phase, autoOutcomeShown, autoOutcomeState]);
+
+  // O aviso morre quando a próxima discagem começa (ou o motor para / pausa / volta ao desfecho).
+  useEffect(() => {
+    const keep = state.phase === 'resolving' || AUTO_OUTCOME_UNDO_PHASES.has(state.phase);
+    if (!keep) setAutoOutcomeState((cur) => (cur === null ? cur : null));
+  }, [state.phase]);
+
+  /** Desfazer "IA registrou": reverte só o que a IA gravou, restaura o lead da ligação e volta às ações de "conversou". */
+  async function undoAutoOutcome() {
+    const shown = autoOutcomeState;
+    const snap = autoOutcomeSnapshot.current;
+    if (!shown || !snap || snap.callId !== shown.callId || shown.callId !== callId) return;
+    if (!AUTO_OUTCOME_UNDO_PHASES.has(state.phase)) return;
+    const r = await undoAutoDialAutoOutcomeAction({ callId: shown.callId }).catch(() => null);
+    if (r?.success && r.data.status === 'expired') {
+      toast.error(AUTO_OUTCOME_EXPIRED_MESSAGE);
+      return;
+    }
+    if (!r?.success || (r.data.status !== 'undone' && r.data.status !== 'already_undone')) {
+      toast.error(AUTO_OUTCOME_UNDO_FAILED_MESSAGE);
+      return;
+    }
+    // O servidor já desfez. Durante essa espera a contagem pode ter zerado e a próxima ligação já estar no ar: reconfere
+    // a fase e a ligação AGORA. Se não dá mais para voltar ao lead anterior, o cartão atual não é tocado.
+    const stillRestorable =
+      AUTO_OUTCOME_UNDO_PHASES.has(phaseRef.current) &&
+      (dialedCall.current?.callId ?? shown.callId) === shown.callId &&
+      autoOutcomeSnapshot.current?.callId === shown.callId;
+    autoOutcomeGen.current.set(shown.callId, autoOutcomeGenOf(shown.callId) + 1); // para o registro automático da 3ª tentativa em andamento
+    setAutoOutcomeState(null);
+    if (!stillRestorable) {
+      toast.info(AUTO_OUTCOME_TOO_LATE_MESSAGE);
+      return;
+    }
+    loadEpoch.current += 1; // descarta a busca do próximo lead que estava no ar
+    loading.current = null;
+    sequenceRef.current = null;
+    notConversationCalls.current.delete(shown.callId);
+    sdrChoseCalls.current.delete(shown.callId);
+    carrierHangupCalls.current.delete(shown.callId);
+    current.current = snap.lead;
+    setCard(snap.card);
+    setTier(snap.tier);
+    setLeadCardExtras(snap.extras);
+    setNoticeState(null);
+    dispatch({ type: 'undo_auto_outcome' });
+    toast.success(AUTO_OUTCOME_UNDONE_MESSAGE);
+  }
+
   // ---------------------------------------------------------------------------
   // Controles
   // ---------------------------------------------------------------------------
@@ -1057,7 +1190,10 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     if (state.phase !== 'awaiting-sdr' || !lead) return;
     if (concluded.current.has(lead.leadId) || (callId && concludedCalls.current.has(callId))) return;
     // O lead NÃO entra em `excluded`/`concluded`: segue a regra normal da fila (volta após 1 h ou fecha na 3ª).
-    if (live && callId) notConversationCalls.current.add(callId);
+    if (live && callId) {
+      notConversationCalls.current.add(callId);
+      sdrChoseCalls.current.add(callId);
+    }
     setNoticeState({ callId, text: NOT_ANSWERED_NOTICE });
     dispatch({ type: 'not_conversation', attemptNo: attemptNoRef.current });
   }
@@ -1279,6 +1415,8 @@ export function useCockpitAutoDial({ enabled, live, script = DEFAULT_SIMULATED_S
     skip,
     redialMessage,
     notice,
+    autoOutcome: autoOutcomeShown && autoOutcomeState ? { label: autoOutcomeState.label, text: autoOutcomeText(autoOutcomeState.label) } : null,
+    undoAutoOutcome,
     startError,
     leadCardExtras,
     skippedLeads,

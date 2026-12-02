@@ -41,7 +41,7 @@ export interface AutoDialLeadCardExtras {
 
 /** Próximo lead do motor (`getNextAutoDialCardAction`). */
 export type AutoDialNextResult =
-  | { status: 'ok'; card: NextCallCardData; live: boolean; tier: CockpitTier; leadCardExtras: AutoDialLeadCardExtras | null; queue: AutoDialQueue }
+  | { status: 'ok'; card: NextCallCardData; live: boolean; tier: CockpitTier; leadCardExtras: AutoDialLeadCardExtras | null; queue: AutoDialQueue; autoOutcome?: boolean }
   /** Ninguém liberado agora (intervalo de 1 h): `until` em ms desde a época (FR-5). */
   | { status: 'waiting'; until: number }
   | { status: 'empty' }
@@ -84,6 +84,24 @@ export type AutoDialConcludeResult =
   | { status: 'recorded'; disposition: string }
   /** A operadora ainda não informou se a ligação foi atendida; tentar de novo em instantes. */
   | { status: 'pending' }
+  | { status: 'refused' };
+
+/** "IA registrou" (`recordAutoDialAutoOutcomeAction`): a IA tem base para dizer "sem conversa"? */
+export type AutoOutcomeRecordResult =
+  | { status: 'recorded'; label: string; source: 'amd_machine' | 'auto_hangup' }
+  /** Já havia marcador: nada foi gravado de novo. */
+  | { status: 'already'; undone: true }
+  | { status: 'already'; undone: false; label: string; source: 'amd_machine' | 'auto_hangup' }
+  /** Sem base da IA (conversa, confiança baixa, atendida curta, não atendida): segue como hoje. */
+  | { status: 'none' }
+  | { status: 'refused' };
+
+/** Desfazer o registro da IA (`undoAutoDialAutoOutcomeAction`). */
+export type AutoOutcomeUndoResult =
+  | { status: 'undone'; cleared: boolean }
+  | { status: 'already_undone' }
+  /** Passou de 30 min. */
+  | { status: 'expired' }
   | { status: 'refused' };
 
 /** Telas e hook: o que a página informa ao cartão (E7). */
