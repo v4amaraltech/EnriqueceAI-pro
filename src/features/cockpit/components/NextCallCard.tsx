@@ -19,6 +19,7 @@ import { relativeTimePt, sourceLabel, summarizeContext } from '../utils/call-app
 
 import { CallOutcomePanel } from './CallOutcomePanel';
 import { CallbackContactNotice } from './CallbackContactNotice';
+import { LeadCardInsights } from './LeadCardInsights';
 import { NextCallCardWithEngine } from './NextCallCardWithEngine';
 
 const NO_DATA = 'sem dados';
@@ -198,6 +199,8 @@ export function NextCallCardBody({
           )}
         </div>
       </div>
+
+      <LeadCardInsights leadId={ctx.leadId} />
 
       <div className="space-y-1 rounded-md border p-3" data-testid="approach">
         <h3 className="text-xs font-semibold">Abordagem sugerida ({approach.version}, por regras)</h3>

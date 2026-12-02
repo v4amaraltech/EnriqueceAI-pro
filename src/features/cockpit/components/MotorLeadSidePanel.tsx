@@ -16,6 +16,7 @@ import { leadCardFromCallContext } from '../utils/lead-card-from-context';
 import { CallbackContactNotice } from './CallbackContactNotice';
 import { CallHistoryList } from './CallHistoryList';
 import { CallLeadCard } from './CallLeadCard';
+import { LeadCardInsights } from './LeadCardInsights';
 import { LeadQuickActions } from './LeadQuickActions';
 import { RecoveryTag, showsRecoveryTag } from './RecoveryTag';
 import { useLeadHistory } from './use-lead-history';
@@ -153,6 +154,8 @@ export function MotorLeadSidePanel({
                 </section>
               </>
             )}
+
+            <LeadCardInsights leadId={ctx.leadId} />
 
             {hasLossBlock && (
               <section data-testid="motor-lead-loss" className="text-muted-foreground rounded-md border border-dashed px-3 py-2 text-xs">
