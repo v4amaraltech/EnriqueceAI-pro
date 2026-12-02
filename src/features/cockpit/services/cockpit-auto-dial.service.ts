@@ -33,6 +33,9 @@ import { extractAutoHangup } from '../utils/answered-verdict';
 import { fetchCockpitCandidates } from './cockpit-candidates.service';
 import { POSTGREST_MAX_ROWS, fetchRecoveryCandidates, loadFutureReturnLeadIds, loadRecoveryHoldoutLeadIds } from './cockpit-recovery-candidates.service';
 import { isCockpitAutoDialEnabled, isCockpitAutoDialLive } from './cockpit-auto-dial-flag';
+import { isDialerPhoneRotationEnabled } from './dialer-phone-rotation-flag';
+import { loadActivePhoneFlags } from './lead-phone-flags.service';
+import { isPhoneFlagged } from '../utils/dial-phones';
 import { loadSignalsInChunks } from './next-call-card.service';
 import { loadCallbackTarget } from './callback-contact.service';
 
@@ -668,6 +671,16 @@ export async function checkDialGate(input: {
     const contactPhone = target?.phone ?? null;
     const phone = previous ? previous.phone : (contactPhone ?? lead.telefone?.trim());
     if (!phone) return refuse('no_phone');
+
+    // Fase 5 (`dialer_phone_rotation_v1`): número marcado como errado nunca é discado. Sem sobrar outro número (a rotação é do
+    // PR 2), recusa. Religação e sequência recusam com o código delas. Flag desligada, tabela ausente ou leitura com erro:
+    // o motor segue exatamente como antes (falha segura).
+    if (await isDialerPhoneRotationEnabled(scope)) {
+      const marks = await loadActivePhoneFlags(client, orgId, leadId);
+      if (marks.status === 'ok' && isPhoneFlagged(phone, marks.flags.map((f) => f.phone_digits))) {
+        return refuse(input.redialOf ? 'redial_unavailable' : input.continueOf ? 'sequence_unavailable' : 'no_dialable_phone');
+      }
+    }
 
     if (holds.error || !holds.data) return refuse('error');
     if (!callStats) return refuse('error');

@@ -48,6 +48,7 @@ export interface MotorCallRow {
   answered_at: string | null;
   duration_seconds: number | null;
   hangup_cause: string | null;
+  destination: string | null;
   sdr_disposition: string | null;
   notes: string | null;
   created_at: string | null;
@@ -62,7 +63,7 @@ export async function loadMotorCall(
   callId: string,
 ): Promise<MotorCallRow | null | 'error'> {
   const { data, error } = (await from(supabase, 'calls')
-    .select('id, user_id, lead_id, answered_at, duration_seconds, hangup_cause, sdr_disposition, notes, created_at, started_at, metadata')
+    .select('id, user_id, lead_id, answered_at, duration_seconds, hangup_cause, destination, sdr_disposition, notes, created_at, started_at, metadata')
     .eq('id', callId)
     .eq('org_id', orgId)
     .maybeSingle()) as { data: MotorCallRow | null; error: { message: string } | null };

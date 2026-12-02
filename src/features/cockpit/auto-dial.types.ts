@@ -22,6 +22,8 @@ export type AutoDialGateCode =
   | 'sequence_unavailable'
   /** Sequência: a operadora ainda não avisou o fim da ligação anterior; perguntar de novo em instantes. */
   | 'sequence_pending'
+  /** Fase 5: o número que o motor ia discar está marcado como errado e não sobra outro (a rotação entre números é do PR 2). */
+  | 'no_dialable_phone'
   | 'error';
 
 /** Recusas que levam o motor a Bloqueado (FR-11/FR-12). */
@@ -41,7 +43,7 @@ export interface AutoDialLeadCardExtras {
 
 /** Próximo lead do motor (`getNextAutoDialCardAction`). */
 export type AutoDialNextResult =
-  | { status: 'ok'; card: NextCallCardData; live: boolean; tier: CockpitTier; leadCardExtras: AutoDialLeadCardExtras | null; queue: AutoDialQueue; autoOutcome?: boolean }
+  | { status: 'ok'; card: NextCallCardData; live: boolean; tier: CockpitTier; leadCardExtras: AutoDialLeadCardExtras | null; queue: AutoDialQueue; autoOutcome?: boolean; phoneFlags?: boolean }
   /** Ninguém liberado agora (intervalo de 1 h): `until` em ms desde a época (FR-5). */
   | { status: 'waiting'; until: number }
   | { status: 'empty' }
@@ -103,6 +105,16 @@ export type AutoOutcomeUndoResult =
   /** Passou de 30 min. */
   | { status: 'expired' }
   | { status: 'refused' };
+
+/** "Número errado" do SDR (`markWrongNumberAction`). */
+export type WrongNumberResult =
+  | { status: 'flagged'; flagId: string }
+  /** O número já estava marcado. */
+  | { status: 'exists' }
+  | { status: 'refused' };
+
+/** Fim da ligação (`recordDialHangupAction`): o número foi marcado sozinho? */
+export type DialHangupResult = { status: 'flagged'; source: 'operator_hangup' | 'amd_confirmed' } | { status: 'none' } | { status: 'refused' };
 
 /** Telas e hook: o que a página informa ao cartão (E7). */
 export interface AutoDialView {
