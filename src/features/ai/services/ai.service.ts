@@ -30,7 +30,11 @@ interface ClaudeResponse {
   usage?: { input_tokens: number; output_tokens: number };
 }
 
-async function callClaude(messages: ClaudeMessage[]): Promise<{ text: string; tokensUsed: number }> {
+/** Chamada de baixo nível ao modelo. Não mexe em cota nem em `ai_usage`: isso é de quem chama. */
+export async function callAnthropicMessages(
+  messages: ClaudeMessage[],
+  { maxTokens = MAX_TOKENS, timeoutMs = 60_000 }: { maxTokens?: number; timeoutMs?: number } = {},
+): Promise<{ text: string; tokensIn: number; tokensOut: number; model: string }> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     throw new Error('ANTHROPIC_API_KEY não configurada');
@@ -38,7 +42,7 @@ async function callClaude(messages: ClaudeMessage[]): Promise<{ text: string; to
 
   const response = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       'Content-Type': 'application/json',
       'x-api-key': apiKey,
@@ -46,7 +50,7 @@ async function callClaude(messages: ClaudeMessage[]): Promise<{ text: string; to
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: MAX_TOKENS,
+      max_tokens: maxTokens,
       messages,
     }),
   });
@@ -58,10 +62,18 @@ async function callClaude(messages: ClaudeMessage[]): Promise<{ text: string; to
 
   const data = (await response.json()) as ClaudeResponse;
   const textBlock = data.content.find((c) => c.type === 'text');
-  const text = textBlock?.text ?? '';
-  const tokensUsed = (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0);
 
-  return { text, tokensUsed };
+  return {
+    text: textBlock?.text ?? '',
+    tokensIn: data.usage?.input_tokens ?? 0,
+    tokensOut: data.usage?.output_tokens ?? 0,
+    model: MODEL,
+  };
+}
+
+async function callClaude(messages: ClaudeMessage[]): Promise<{ text: string; tokensUsed: number }> {
+  const { text, tokensIn, tokensOut } = await callAnthropicMessages(messages);
+  return { text, tokensUsed: tokensIn + tokensOut };
 }
 
 /**

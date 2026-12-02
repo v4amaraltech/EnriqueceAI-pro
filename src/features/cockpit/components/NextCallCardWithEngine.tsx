@@ -7,10 +7,12 @@ import { Button } from '@/shared/components/ui/button';
 
 import type { AutoDialView } from '../auto-dial.types';
 import { useCockpitAutoDial, type UseCockpitAutoDialResult } from '../hooks/use-cockpit-auto-dial';
+import { useFollowupTarget } from '../hooks/use-followup-target';
 import type { NextCallCardData } from '../types';
 
 import { AutoDialAnsweredActions } from './AutoDialAnsweredActions';
 import { CockpitAutoDialBar } from './CockpitAutoDialBar';
+import { FollowupDraftPanel } from './FollowupDraftPanel';
 import type { SchedulingPreview } from './CallMeetingDialogs';
 import { MotorLeadSidePanel } from './MotorLeadSidePanel';
 import { NextCallCardBody } from './NextCallCard';
@@ -60,7 +62,13 @@ export function NextCallCardWithEngine({ card: serverCard, dialerProvider, autoD
   const leadId = engine.card?.context.leadId ?? null;
   const panelOpen = inCallPhase && leadId !== null && dismissedLead !== leadId;
 
-  const bar = <CockpitAutoDialBar engine={engine} sessionCalls={seenCalls.length} onHangup={() => void hangupCall()} />;
+  const followup = useFollowupTarget(engine, previewOnly);
+  const bar = (
+    <>
+      <CockpitAutoDialBar engine={engine} sessionCalls={seenCalls.length} onHangup={() => void hangupCall()} />
+      {followup.target && <FollowupDraftPanel key={followup.target.callId} callId={followup.target.callId} leadName={followup.target.leadName} />}
+    </>
+  );
   const panelCard = engine.card;
 
   const panel = panelCard ? (
@@ -105,8 +113,8 @@ export function NextCallCardWithEngine({ card: serverCard, dialerProvider, autoD
               simulated={engine.simulated}
               previewOnly={previewOnly}
               schedulingPreview={schedulingPreview}
-              onLeadActed={(kind) => engine.concludeExternally?.(panelCard.context.leadId, kind)}
-              scheduleCallback={engine.scheduleCallback}
+              onLeadActed={(kind) => followup.onLeadActed(panelCard.context.leadId, kind)}
+              scheduleCallback={followup.scheduleCallback}
               attemptsToday={engine.attemptNo ?? 0}
               onNotConversation={(engine as EngineWithNotConversation).notConversation}
               onWrongNumber={engine.wrongNumber ? () => void engine.wrongNumber?.() : undefined}

@@ -17,7 +17,9 @@ import {
 import { getCockpitCallOutcome } from '../actions/call-outcome';
 import type { CockpitCallOutcome } from '../types';
 import { dispositionLabel } from '../utils/call-outcome-view';
+import { CONVERSATION_DISPOSITIONS } from '../utils/real-conversation';
 
+import { FollowupDraftPanel } from './FollowupDraftPanel';
 import { VerbalConsentButton } from './VerbalConsentButton';
 
 interface CallOutcomePanelProps {
@@ -89,6 +91,7 @@ export function CallOutcomePanel({ callId, leadId, onNext, hideNext = false, onO
         )}
       </div>
       <OutcomeBody outcome={outcome} leadId={leadId} gaveUp={gaveUp} />
+      {outcome.state === 'confirmed' && CONVERSATION_DISPOSITIONS.has(outcome.disposition) && <FollowupDraftPanel key={callId} callId={callId} />}
       <VerbalConsentButton callId={callId} />
     </div>
   );
