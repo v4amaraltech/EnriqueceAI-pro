@@ -56,6 +56,21 @@ describe('NextCallCard', () => {
     expect(screen.getByTestId('approach').textContent).toContain('Retomar a conversa iniciada pelo lead');
   });
 
+  it('rotação: mostra "Ligando para: <rótulo>" e quantos números estão marcados como errados; sem dialTarget, nada', () => {
+    const { rerender } = render(<NextCallCard card={card} dialerProvider="api4com" />);
+    expect(screen.queryByTestId('dial-target')).toBeNull();
+
+    rerender(<NextCallCard card={{ ...card, dialTarget: { label: 'Principal', flaggedCount: 0 } }} dialerProvider="api4com" />);
+    expect(screen.getByTestId('dial-target').textContent).toBe('Ligando para: Principal');
+    expect(screen.queryByTestId('dial-target-flagged')).toBeNull();
+
+    rerender(<NextCallCard card={{ ...card, dialTarget: { label: 'Número 2 de 3', flaggedCount: 1 } }} dialerProvider="api4com" />);
+    expect(screen.getByTestId('dial-target').textContent).toBe('Ligando para: Número 2 de 3 · 1 número marcado como errado');
+
+    rerender(<NextCallCard card={{ ...card, dialTarget: { label: 'Contato', flaggedCount: 2 } }} dialerProvider="api4com" />);
+    expect(screen.getByTestId('dial-target').textContent).toBe('Ligando para: Contato · 2 números marcados como errados');
+  });
+
   it('sem prioridade v2: título v0 e nenhuma linha de fonte', () => {
     render(<NextCallCard card={card} dialerProvider="api4com" />);
     expect(screen.getByTestId('approach').textContent).toContain('v0, por regras');

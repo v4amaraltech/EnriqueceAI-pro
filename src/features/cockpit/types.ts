@@ -120,6 +120,11 @@ export interface CallApproach {
 export interface NextCallCardData {
   /** Retorno vencido com contato indicado. `contactId` null = sem telefone válido: o número do cartão é o principal. */
   callbackContact?: { name: string; contactId: string | null; refused?: boolean };
+  /**
+   * Fase 5 (`dialer_phone_rotation_v1`): para qual número o motor vai ligar ("Principal", "Número 2 de 3" ou "Contato") e
+   * quantos números do lead estão marcados como errados. Ausente com a chave desligada.
+   */
+  dialTarget?: { label: string; flaggedCount: number };
   context: CallContext;
   approach: CallApproach;
   /** Instante de geração (ISO), para tempos relativos estáveis entre servidor e cliente. */

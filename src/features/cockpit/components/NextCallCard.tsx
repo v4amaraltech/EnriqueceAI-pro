@@ -128,6 +128,17 @@ export function NextCallCardBody({
             <span className="font-medium">Por que ligar agora:</span> {ctx.whyNow.label}
           </p>
           <CallbackContactNotice contact={card.callbackContact} />
+          {card.dialTarget && (
+            <p className="text-xs" data-testid="dial-target">
+              Ligando para: <span className="font-medium">{card.dialTarget.label}</span>
+              {card.dialTarget.flaggedCount > 0 && (
+                <span className="text-muted-foreground" data-testid="dial-target-flagged">
+                  {' · '}
+                  {card.dialTarget.flaggedCount === 1 ? '1 número marcado como errado' : `${card.dialTarget.flaggedCount} números marcados como errados`}
+                </span>
+              )}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
