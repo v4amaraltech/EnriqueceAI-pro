@@ -52,10 +52,10 @@ describe('/api/cockpit/followup-draft', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal('fetch', fetchMock);
-    vi.stubEnv('ANTHROPIC_API_KEY', 'chave-de-teste');
+    vi.stubEnv('OPENROUTER_API_KEY', 'chave-de-teste');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(checkManualSend).mockResolvedValue({ status: 'allow' });
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ content: [{ type: 'text', text: JSON.stringify(GOOD) }] }) });
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(GOOD) } }] }) });
   });
 
   afterEach(() => {

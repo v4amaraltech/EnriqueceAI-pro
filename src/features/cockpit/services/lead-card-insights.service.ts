@@ -14,7 +14,7 @@ export const isLeadInsightsEnabled = (scope: FlagScope) => isScopedFlagEnabled(L
 /** Cliente do usuário (vale o RLS), sempre filtrando a organização. `null` = falha de leitura. */
 export async function loadLeadInsights(supabase: SupabaseClient, orgId: string, leadId: string): Promise<LeadInsight[] | null> {
   const [fields, lead] = await Promise.all([
-    from(supabase, 'custom_fields').select('id, field_name').eq('org_id', orgId).order('sort_order', { ascending: true }) as PromiseLike<{
+    from(supabase, 'custom_fields').select('id, field_name, field_type').eq('org_id', orgId).order('sort_order', { ascending: true }) as PromiseLike<{
       data: CustomFieldName[] | null;
       error: { message: string } | null;
     }>,

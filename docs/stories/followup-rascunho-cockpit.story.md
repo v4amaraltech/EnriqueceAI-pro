@@ -87,7 +87,9 @@ Reverter o PR se preciso.
 
 ## File List
 - [x] `src/features/ai/prompts/followup-draft.ts` (+ teste)
-- [x] `src/features/ai/services/followup-draft.service.ts` (+ teste)
+- [x] `src/features/ai/services/followup-draft.service.ts` (+ teste; OpenRouter, `openai/gpt-4.1`)
+- [x] `src/features/ai/services/provider-failure.ts` (+ teste; motivo da falha sem dado pessoal, chave ou eco)
+- [x] `src/app/api/cockpit/followup-draft/route.test.ts`, `src/features/cockpit/services/followup-draft.service.test.ts` (respostas simuladas no formato do OpenRouter)
 - [x] `src/features/ai/services/ai.service.ts` (exporta `callAnthropicMessages`)
 - [x] `src/features/cockpit/followup-draft.types.ts`
 - [x] `src/features/cockpit/services/followup-draft.service.ts` (+ teste)
@@ -109,3 +111,4 @@ Reverter o PR se preciso.
 | 02/12/2026 | Implementação conforme desenho da Fase 4. |
 | 02/12/2026 | Leitura e escrita movidas para rota própria; flag passa a exigir usuário listado. |
 | 02/12/2026 | Teto de 3 tentativas, reserva antes da IA, cópia isolada, canal sem destino e delimitador dos fatos. |
+| 03/12/2026 | Em produção o rascunho falhou 2x com "Claude API error (400)", causa não confirmada. Passa a usar o OpenRouter (`openai/gpt-4.1`, cliente de `calls` só por import; o texto mascarado deixa de ir à Anthropic). A falha guarda status e `error.message` do provedor (até 200 caracteres, mascarado; omitido se repetir o prompt). Mensagem na tela igual. |

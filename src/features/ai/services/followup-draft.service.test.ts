@@ -30,13 +30,13 @@ const GOOD = { whatsapp: 'Olá, segue o combinado.', email: { subject: 'Nosso pa
 
 const fetchMock = vi.fn();
 const reply = (content: string) =>
-  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ content: [{ type: 'text', text: content }], usage: { input_tokens: 100, output_tokens: 40 } }) });
+  fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 40 } }) });
 
 describe('generateFollowupDraft', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal('fetch', fetchMock);
-    vi.stubEnv('ANTHROPIC_API_KEY', 'chave-de-teste');
+    vi.stubEnv('OPENROUTER_API_KEY', 'chave-de-teste');
   });
 
   afterEach(() => {
@@ -48,7 +48,20 @@ describe('generateFollowupDraft', () => {
   it('devolve os dois rascunhos e os tokens', async () => {
     reply(JSON.stringify(GOOD));
 
-    expect(await generateFollowupDraft(INPUT)).toMatchObject({ ...GOOD, tokensIn: 100, tokensOut: 40 });
+    expect(await generateFollowupDraft(INPUT)).toMatchObject({ ...GOOD, tokensIn: 100, tokensOut: 40, model: 'openai/gpt-4.1' });
+  });
+
+  it('chama o OpenRouter com o modelo, o teto de tokens e o tempo limite', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    reply(JSON.stringify(GOOD));
+
+    await generateFollowupDraft(INPUT);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer chave-de-teste' });
+    expect(JSON.parse(String(init.body))).toMatchObject({ model: 'openai/gpt-4.1', max_tokens: 700 });
+    expect(timeout).toHaveBeenCalledWith(25_000);
   });
 
   it('não consome nem confere a cota do plano', async () => {
@@ -101,15 +114,42 @@ describe('generateFollowupDraft', () => {
     await expect(generateFollowupDraft({ ...INPUT, summary: 'Falaram em R$ 900.' })).resolves.toMatchObject({ tokensIn: 100 });
   });
 
-  it('o corpo do erro da API não entra na mensagem', async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 400, text: async () => 'eco do prompt com dados' });
+  const fail = () => generateFollowupDraft(INPUT).catch((e: unknown) => e);
 
-    await expect(generateFollowupDraft(INPUT)).rejects.toMatchObject({ message: 'Claude API error (400)' });
+  it('erro do provedor guarda status e mensagem curta', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'modelo inválido' } }) });
+
+    const error = await fail();
+
+    expect(error).toBeInstanceOf(FollowupDraftError);
+    expect(error).toMatchObject({ message: 'OpenRouter 400: modelo inválido', tokensIn: 0 });
   });
 
-  it('erro da API vira FollowupDraftError', async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 500, text: async () => 'indisponível' });
+  it('corpo que não é o formato do provedor não entra na mensagem', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500, text: async () => 'eco do prompt com dados' });
 
-    await expect(generateFollowupDraft(INPUT)).rejects.toBeInstanceOf(FollowupDraftError);
+    expect(await fail()).toMatchObject({ message: 'OpenRouter 500' });
+  });
+
+  it('erro dentro de resposta 200 também é falha', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ error: { message: 'provedor fora' } }) });
+
+    expect(await fail()).toMatchObject({ message: 'OpenRouter 200: provedor fora' });
+  });
+
+  it.each([
+    ['tempo esgotado', Object.assign(new Error('aborted'), { name: 'TimeoutError' }), 'OpenRouter: tempo esgotado'],
+    ['falha de rede', new TypeError('Headers: "Bearer chave-de-teste" inválido'), 'OpenRouter: falha de rede'],
+  ])('%s: mensagem fixa, sem o texto original', async (_name, thrown, message) => {
+    fetchMock.mockRejectedValue(thrown);
+
+    expect(await fail()).toMatchObject({ message });
+  });
+
+  it('sem chave configurada não chama o provedor', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', '');
+
+    expect(await fail()).toMatchObject({ message: 'OPENROUTER_API_KEY não configurada' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

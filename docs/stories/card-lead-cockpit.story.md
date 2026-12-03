@@ -31,7 +31,7 @@ Tirar a organização da flag (ou apagar a linha); reverter o PR se preciso.
 
 ## File List
 - [x] `src/features/cockpit/utils/lead-card-insights.ts` (+ teste)
-- [x] `src/features/cockpit/services/lead-card-insights.service.ts`
+- [x] `src/features/cockpit/services/lead-card-insights.service.ts` (traz `field_type`)
 - [x] `src/app/api/cockpit/lead-card-insights/route.ts` (+ teste)
 - [x] `src/features/cockpit/components/LeadCardInsights.tsx` (+ teste, `lead-card-insights-placement.test.tsx`)
 - [x] `MotorLeadSidePanel.tsx`, `NextCallCard.tsx`, `CallSidePanel.tsx`, `TasksTab.tsx`
@@ -40,3 +40,4 @@ Tirar a organização da flag (ou apagar a linha); reverter o PR se preciso.
 | Data | Mudança |
 |------|---------|
 | 02/12/2026 | Implementação. |
+| 03/12/2026 | Campo personalizado do tipo moeda aparece como `R$` + `formatBRL` (número = reais; texto sem ponto = centavos; texto livre fica como está; vazio não aparece). |
