@@ -17,6 +17,7 @@ import type { PendingActivity } from '@/features/activities/types';
 import { getAllLeadPhones } from '@/features/activities/utils/resolve-whatsapp-phone';
 import type { DialerProvider } from '@/features/calls/types/dialer-provider';
 
+import { useMeetingPrefill } from '../hooks/use-meeting-prefill';
 import { callNoteKey, readCallNote, writeCallNote } from '../utils/call-note-draft';
 import { usefulCallScript, type CallHistoryEntry } from '../utils/call-history';
 import { leadCardFromActivity } from '../utils/lead-card';
@@ -24,6 +25,7 @@ import { leadCardFromActivity } from '../utils/lead-card';
 import { CallLeadCard } from './CallLeadCard';
 import { CallMeetingConfirmDialog, CallMeetingWeekDialog, type MeetingChoice, type SchedulingPreview } from './CallMeetingDialogs';
 import { CallHistoryList } from './CallHistoryList';
+import { LeadCardInsights } from './LeadCardInsights';
 import { useLeadHistory } from './use-lead-history';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -65,6 +67,10 @@ interface CallSidePanelProps {
   leadCardEnabled?: boolean;
   /** Relógio do cartão (tempo de perda). Ausente = agora. */
   cardNow?: Date;
+  /** "Agendar reunião" preenchido pela ligação. Só o Cockpit passa (a tela de Atividades fica como está). */
+  meetingPrefill?: boolean;
+  /** Mostra Tier, faturamento, gaps e oportunidades. Só o Cockpit passa (a tela de Atividades fica como está). */
+  showInsights?: boolean;
 }
 
 export function CallSidePanel({
@@ -83,6 +89,8 @@ export function CallSidePanel({
   previewOnly = false,
   leadCardEnabled = false,
   cardNow,
+  meetingPrefill = false,
+  showInsights = false,
 }: CallSidePanelProps) {
   const lead = activity.lead;
   const company = lead.nome_fantasia ?? lead.razao_social ?? lead.cnpj;
@@ -93,6 +101,7 @@ export function CallSidePanel({
   const [weekOpen, setWeekOpen] = useState(false);
   const [weekSession, setWeekSession] = useState(0);
   const [choice, setChoice] = useState<MeetingChoice | null>(null);
+  const meeting = useMeetingPrefill(lead.id, meetingPrefill && !previewOnly);
   const script = usefulCallScript(activity.callScript);
   const timeline = useLeadHistory(lead.id, history);
   const returnContact = useReturnContact(activity);
@@ -198,6 +207,8 @@ export function CallSidePanel({
             </dl>
           )}
 
+          {showInsights && !previewOnly && <LeadCardInsights leadId={lead.id} />}
+
           {script && (
             <section>
               <h3 className="text-xs font-semibold">Contexto do passo</h3>
@@ -228,7 +239,7 @@ export function CallSidePanel({
             className="min-h-16 text-xs"
           />
           <div className="flex flex-col gap-2">
-            <Button type="button" className="h-9 w-full" onClick={() => { setWeekSession((session) => session + 1); setWeekOpen(true); }} disabled={inCall}>
+            <Button type="button" className="h-9 w-full" onClick={() => { meeting.request(); setWeekSession((session) => session + 1); setWeekOpen(true); }} disabled={inCall}>
               Agendar reunião
             </Button>
             <Button type="button" variant="outline" className="h-9 w-full" onClick={previewOnly ? () => toast.message('Fixture de teste: nada é registrado.') : onLeadLost} disabled={inCall}>
@@ -251,6 +262,9 @@ export function CallSidePanel({
         open={weekOpen}
         onOpenChange={setWeekOpen}
         preview={schedulingPreview}
+        initialDate={meeting.prefill?.date}
+        initialTime={meeting.prefill?.time}
+        sourceCallAt={meeting.prefill?.callAt}
         onChoose={(next) => {
           setChoice(next);
           setWeekOpen(false);
@@ -265,10 +279,15 @@ export function CallSidePanel({
         leadName={company}
         leadEmail={resolvedEmail}
         preview={schedulingPreview}
+        spokenEmail={meeting.prefill?.email}
+        sourceCallAt={meeting.prefill?.callAt}
         onOpenChange={(open) => {
           if (!open) setChoice(null);
         }}
-        onScheduled={onScheduled}
+        onScheduled={() => {
+          meeting.markUsed(choice.start);
+          onScheduled();
+        }}
       />
       )}
     </>

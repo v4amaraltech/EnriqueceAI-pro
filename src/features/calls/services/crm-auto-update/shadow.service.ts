@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { from } from '@/lib/supabase/from';
+import { applySpokenOptOut } from '@/features/contact-holds/services/spoken-opt-out.service';
 import type { FlagRow } from '@/features/contact-engine/services/flag-scope.service';
 
 import { readAiOutcome } from '../../ai-outcome';
@@ -318,6 +319,7 @@ export async function runCrmAutoUpdate(db: SupabaseClient, callId: string): Prom
   if (ownWrite) return logRecovered(ownWrite);
 
   const decision = decideCrmAutoUpdate(decisionInput(call.sdr_disposition));
+  if (decision.opt_out.requested && call.lead_id) await applySpokenOptOut(db, { orgId: call.org_id, leadId: call.lead_id, callId: call.id, channels: decision.opt_out.channels, transcript: transcriptText, outcome: qualification.outcome, nextStep: qualification.next_step_suggestion, disposition: call.sdr_disposition }).catch(console.error);
 
   if (!shouldApplyLiveVoicemail({ mode, decision, outcome: qualification.outcome, confidence })) {
     return insertLog(buildShadowLogRow({ call, qualification, mode, decision, leadStatus, legacyApplied }), 'logged');

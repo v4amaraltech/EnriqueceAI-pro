@@ -19,6 +19,7 @@ import { relativeTimePt, sourceLabel, summarizeContext } from '../utils/call-app
 
 import { CallOutcomePanel } from './CallOutcomePanel';
 import { CallbackContactNotice } from './CallbackContactNotice';
+import { LeadCardInsights } from './LeadCardInsights';
 import { NextCallCardWithEngine } from './NextCallCardWithEngine';
 
 const NO_DATA = 'sem dados';
@@ -128,6 +129,17 @@ export function NextCallCardBody({
             <span className="font-medium">Por que ligar agora:</span> {ctx.whyNow.label}
           </p>
           <CallbackContactNotice contact={card.callbackContact} />
+          {card.dialTarget && (
+            <p className="text-xs" data-testid="dial-target">
+              Ligando para: <span className="font-medium">{card.dialTarget.label}</span>
+              {card.dialTarget.flaggedCount > 0 && (
+                <span className="text-muted-foreground" data-testid="dial-target-flagged">
+                  {' · '}
+                  {card.dialTarget.flaggedCount === 1 ? '1 número marcado como errado' : `${card.dialTarget.flaggedCount} números marcados como errados`}
+                </span>
+              )}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
@@ -187,6 +199,8 @@ export function NextCallCardBody({
           )}
         </div>
       </div>
+
+      <LeadCardInsights leadId={ctx.leadId} />
 
       <div className="space-y-1 rounded-md border p-3" data-testid="approach">
         <h3 className="text-xs font-semibold">Abordagem sugerida ({approach.version}, por regras)</h3>

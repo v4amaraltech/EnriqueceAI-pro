@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 import { safeRate } from '@/features/statistics/types/shared';
 
 import type { AbVariantRates, StepAbMetrics } from '../cadences.contract';
@@ -51,7 +52,8 @@ export async function fetchStepAbMetrics(
   const { data: rows, error } = (await from(supabase, 'interactions')
     .select('type, metadata')
     .eq('step_id', stepId)
-    .in('type', ['sent', 'opened', 'replied', 'bounced'])) as {
+    .in('type', ['sent', 'opened', 'replied', 'bounced'])
+    .neq('channel', SYSTEM_CHANNEL)) as {
     data: Array<{ type: string; metadata: Record<string, unknown> | null }> | null;
     error: { message: string } | null;
   };

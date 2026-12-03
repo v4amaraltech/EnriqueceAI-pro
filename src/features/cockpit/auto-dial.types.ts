@@ -22,6 +22,10 @@ export type AutoDialGateCode =
   | 'sequence_unavailable'
   /** Sequência: a operadora ainda não avisou o fim da ligação anterior; perguntar de novo em instantes. */
   | 'sequence_pending'
+  /** Fase 5: nenhum número do lead pode ser discado agora (marcados como errados, no teto do dia ou bloqueados). */
+  | 'no_dialable_phone'
+  /** Fase 5: não consegui ler as marcas de número errado; com a rotação ligada isso nunca libera a discagem. */
+  | 'phone_check_failed'
   | 'error';
 
 /** Recusas que levam o motor a Bloqueado (FR-11/FR-12). */
@@ -41,7 +45,7 @@ export interface AutoDialLeadCardExtras {
 
 /** Próximo lead do motor (`getNextAutoDialCardAction`). */
 export type AutoDialNextResult =
-  | { status: 'ok'; card: NextCallCardData; live: boolean; tier: CockpitTier; leadCardExtras: AutoDialLeadCardExtras | null; queue: AutoDialQueue }
+  | { status: 'ok'; card: NextCallCardData; live: boolean; tier: CockpitTier; leadCardExtras: AutoDialLeadCardExtras | null; queue: AutoDialQueue; autoOutcome?: boolean; phoneFlags?: boolean }
   /** Ninguém liberado agora (intervalo de 1 h): `until` em ms desde a época (FR-5). */
   | { status: 'waiting'; until: number }
   | { status: 'empty' }
@@ -56,7 +60,7 @@ export type AutoDialDialResult =
   | { status: 'ramal_busy'; error: string }
   /** Número inválido (erro 422 da API4COM): o lead sai da sessão e o motor segue (A-D12). */
   /** `contactRefused`: o número recusado era o do contato do retorno (o lead não sai; a próxima vai ao principal). */
-  | { status: 'invalid_number'; error: string; contactRefused?: boolean };
+  | { status: 'invalid_number'; error: string; contactRefused?: boolean; /** Rotação: o número foi marcado e o lead tem outro número discável (não sai da sessão). */ otherNumbersAvailable?: boolean };
 
 /** Fim de ligação sem atendimento (`resolveAutoDialNoAnswerAction`, FR-6/FR-7). */
 export type AutoDialNoAnswerResult =
@@ -85,6 +89,35 @@ export type AutoDialConcludeResult =
   /** A operadora ainda não informou se a ligação foi atendida; tentar de novo em instantes. */
   | { status: 'pending' }
   | { status: 'refused' };
+
+/** "IA registrou" (`recordAutoDialAutoOutcomeAction`): a IA tem base para dizer "sem conversa"? */
+export type AutoOutcomeRecordResult =
+  | { status: 'recorded'; label: string; source: 'amd_machine' | 'auto_hangup' }
+  /** Já havia marcador: nada foi gravado de novo. */
+  | { status: 'already'; undone: true }
+  | { status: 'already'; undone: false; label: string; source: 'amd_machine' | 'auto_hangup' }
+  /** Sem base da IA (conversa, confiança baixa, atendida curta, não atendida): segue como hoje. */
+  | { status: 'none' }
+  | { status: 'refused' };
+
+/** Desfazer o registro da IA (`undoAutoDialAutoOutcomeAction`). */
+export type AutoOutcomeUndoResult =
+  | { status: 'undone'; cleared: boolean }
+  | { status: 'already_undone' }
+  /** Passou de 30 min. */
+  | { status: 'expired' }
+  | { status: 'refused' };
+
+/** "Número errado" do SDR (`markWrongNumberAction`). */
+export type WrongNumberResult =
+  /** `othersAvailable`: sobra outro número discável do lead (o motor segue com ele). */
+  | { status: 'flagged'; flagId: string; othersAvailable: boolean }
+  /** O número já estava marcado. */
+  | { status: 'exists'; othersAvailable: boolean }
+  | { status: 'refused' };
+
+/** Fim da ligação (`recordDialHangupAction`): o número foi marcado sozinho? */
+export type DialHangupResult = { status: 'flagged'; source: 'operator_hangup' | 'amd_confirmed' } | { status: 'none' } | { status: 'refused' };
 
 /** Telas e hook: o que a página informa ao cartão (E7). */
 export interface AutoDialView {

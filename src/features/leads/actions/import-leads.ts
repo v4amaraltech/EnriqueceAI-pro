@@ -9,7 +9,17 @@ import { MAX_CSV_SIZE } from '@/lib/constants/limits';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { from } from '@/lib/supabase/from';
+import { applyFitScores } from '../services/apply-fit-score.service';
+import { loadListFieldMapping } from '../services/list-fields.service';
 import { countOrgLeads } from '../services/org-lead-count';
+import {
+  IMPORT_BLOCKS_FAILED_MESSAGE,
+  IMPORT_IGNORE_MESSAGES,
+  findImportBlock,
+  loadImportBlockData,
+  type ImportBlockData,
+  type ImportIgnoreReason,
+} from '../services/import-blocks.service';
 import { createNotification } from '@/features/notifications/services/notification.service';
 import { escapeLikePattern } from '@/lib/utils/like';
 import { exceedsLimit, remainingSlots } from '@/lib/utils/plan-limits';
@@ -37,7 +47,18 @@ export interface ImportLeadsResult {
   errors: LeadImportErrorRow[];
   /** Linhas importadas com ressalva (ex.: CNPJ inválido ignorado). */
   warnings: LeadImportErrorRow[];
+  /** Linhas NÃO importadas de propósito (já existe perdido/arquivado, bloqueio de contato, descadastro, blacklist, telefone). */
+  ignoredCount: number;
+  /** Contagem por motivo. Só os motivos que aconteceram. */
+  ignoredByReason: Partial<Record<ImportIgnoreReason, number>>;
+  /** As linhas ignoradas (nº da linha, CNPJ do próprio arquivo e o motivo): nada além do que veio no arquivo. */
+  ignored: LeadImportErrorRow[];
+  /** Avisos do arquivo inteiro (ex.: coluna sem campo personalizado correspondente). */
+  notices?: string[];
 }
+
+/** Status que tiram o lead do funil: a importação NÃO os reativa. */
+const OUT_OF_FUNNEL_STATUSES = new Set(['archived', 'unqualified']);
 
 export async function importLeads(formData: FormData): Promise<ActionResult<ImportLeadsResult>> {
   const { userId, orgId, role } = await requireAuthWithMember();
@@ -122,6 +143,17 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
     }
   }
 
+  // Bloqueios da org (contato, descadastro, blacklist) lidos UMA vez, em lote. Falha de leitura = FALHA FECHADA: aborta
+  // antes de criar a importação ou qualquer lead.
+  const blockLoad = await loadImportBlockData(dupClient, orgId);
+  if (blockLoad.status === 'error') {
+    console.error('[importLeads] bloqueios não puderam ser lidos:', blockLoad.error);
+    return { success: false, error: IMPORT_BLOCKS_FAILED_MESSAGE };
+  }
+  const blockData: ImportBlockData = blockLoad.data;
+
+  const listFields = await loadListFieldMapping(dupClient, orgId, parsed.listColumns ?? [], parsed.rows);
+
   // Create import record
   const { data: importRecord, error: importError } = (await from(supabase, 'lead_imports')
     .insert({
@@ -148,6 +180,9 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
   const importErrors: LeadImportErrorRow[] = [];
   const importWarnings: LeadImportErrorRow[] = [];
   const importedLeadIds: string[] = [];
+  let ignoredCount = 0;
+  const ignoredByReason: Partial<Record<ImportIgnoreReason, number>> = {};
+  const ignoredRows: LeadImportErrorRow[] = [];
 
   // Toda linha não-importada (ou importada com ressalva) vira uma linha em
   // lead_import_errors classificada por `kind`. Só `error` conta como erro:
@@ -180,6 +215,24 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
     else if (kind === 'warning') importWarnings.push(entry);
   };
 
+  // Linha NÃO importada de propósito. Fica registrada como `duplicate` (a coluna `kind` do banco só aceita error,
+  // duplicate e warning; sem migration) com a mensagem "Ignorado: …", e entra na contagem por motivo.
+  const recordIgnored = async (reason: ImportIgnoreReason, rowNumber: number, cnpj: string | null) => {
+    const message = IMPORT_IGNORE_MESSAGES[reason];
+    ignoredCount++;
+    ignoredByReason[reason] = (ignoredByReason[reason] ?? 0) + 1;
+    await recordRow('duplicate', rowNumber, cnpj, message);
+    ignoredRows.push({
+      id: '',
+      import_id: importId,
+      row_number: rowNumber,
+      cnpj,
+      error_message: message,
+      kind: 'duplicate',
+      created_at: new Date().toISOString(),
+    });
+  };
+
   // SDR auto-assign: when an SDR imports leads, auto-assign to themselves
   const autoAssignTo = role === 'sdr' ? userId : null;
 
@@ -192,8 +245,10 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
     // Same rule for canal, but only the default fallback is named explicitly
     // — normalizeOriginFields will move sub-origens (Reativação, Apollo, etc.)
     // to canal automatically when they appear in the source slot.
-    const resolvedSource = leadSource ?? row.lead_source ?? DEFAULT_SOURCE;
-    const resolvedCanal = operatorPickedSource || row.lead_source ? null : DEFAULT_CANAL;
+    // "Fonte da lista" só deixa de ser a origem quando o campo personalizado a recebe.
+    const csvSource = row.source_from_list && listFields.storesSource(row) ? row.source_from_list.other : row.lead_source;
+    const resolvedSource = leadSource ?? csvSource ?? DEFAULT_SOURCE;
+    const resolvedCanal = operatorPickedSource || csvSource ? null : DEFAULT_CANAL;
     const normalized = normalizeOriginFields(resolvedSource, resolvedCanal);
 
     // Enrichment status reflects whether the CSV brought the decisor (contact
@@ -235,6 +290,8 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
       created_by: userId,
       assigned_to: autoAssignTo,
       import_id: importId,
+      // Mesma chave em todas as linhas: o INSERT em lote exige objetos iguais.
+      ...(listFields.valuesFor && { custom_field_values: listFields.valuesFor(row) }),
     };
   };
 
@@ -252,18 +309,19 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
     // Email is the strongest non-CNPJ identifier; razao+telefone covers CSVs
     // from sources that have no email at all (LinkedIn lists, event sheets).
     if (!row.cnpj) {
-      let existing: { id: string; deleted_at: string | null } | null = null;
+      let existing: { id: string; deleted_at: string | null; status: string } | null = null;
+      let matchedBy: 'email' | 'razao_phone' = 'email';
 
       if (row.email) {
         // escapeLikePattern: `%`/`_` no e-mail viram wildcard no ILIKE e
         // casariam com outro lead (`joao_silva@` ≡ `joaoXsilva@`), descartando
         // o lead novo como falso duplicado.
         const { data } = (await from(dupClient, 'leads')
-          .select('id, deleted_at')
+          .select('id, deleted_at, status')
           .eq('org_id', orgId)
           .ilike('email', escapeLikePattern(row.email))
           .limit(1)
-          .maybeSingle()) as { data: { id: string; deleted_at: string | null } | null };
+          .maybeSingle()) as { data: { id: string; deleted_at: string | null; status: string } | null };
         existing = data;
       }
 
@@ -273,55 +331,30 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
       // reception/main switchboard numbers.
       if (!existing && row.razao_social && row.telefone) {
         const { data } = (await from(dupClient, 'leads')
-          .select('id, deleted_at')
+          .select('id, deleted_at, status')
           .eq('org_id', orgId)
           .ilike('razao_social', escapeLikePattern(row.razao_social))
           .eq('telefone', row.telefone)
           .limit(1)
-          .maybeSingle()) as { data: { id: string; deleted_at: string | null } | null };
+          .maybeSingle()) as { data: { id: string; deleted_at: string | null; status: string } | null };
         existing = data;
+        matchedBy = 'razao_phone';
       }
 
       if (existing) {
-        if (existing.deleted_at) {
-          // Restore soft-deleted lead — same conservative attribution policy
-          // as the CNPJ-restore branch below.
-          const restoreFields: Record<string, unknown> = {
-            deleted_at: null,
-            import_id: importId,
-          };
-          if (row.razao_social) restoreFields.razao_social = row.razao_social;
-          if (row.nome_fantasia) restoreFields.nome_fantasia = row.nome_fantasia;
-          const restoreSource = leadSource ?? row.lead_source;
-          if (restoreSource) {
-            const normRestore = normalizeOriginFields(restoreSource, null);
-            restoreFields.lead_source = normRestore.lead_source;
-            if (normRestore.canal) restoreFields.canal = normRestore.canal;
-          }
-
-          // Restaura sob RLS: só o próprio importador restaura seus leads. Se o
-          // lead detectado (via service role) for de OUTRO responsável, o UPDATE
-          // sob RLS não afeta linha nenhuma → `restored` null → não conta como
-          // sucesso; cai em duplicado (reportado corretamente), sem falso positivo.
-          const { data: restored, error: restoreError } = await from(supabase, 'leads')
-            .update(restoreFields)
-            .eq('id', existing.id)
-            .select('id')
-            .maybeSingle();
-
-          if (!restoreError && restored) {
-            successCount++;
-            return;
-          }
+        // Perdido/arquivado/excluído que aparece de novo NÃO é reativado nem tem o contato sobrescrito: só é avisado.
+        if (existing.deleted_at || OUT_OF_FUNNEL_STATUSES.has(existing.status)) {
+          await recordIgnored('lost_or_archived', row.rowNumber, row.cnpj);
+          return;
+        }
+        // Mesma regra de duplicado de antes (razão social + telefone); só ganha o motivo "telefone já existe".
+        if (matchedBy === 'razao_phone') {
+          await recordIgnored('phone_exists', row.rowNumber, row.cnpj);
+          return;
         }
 
         duplicateCount++;
-        await recordRow(
-          'duplicate',
-          row.rowNumber,
-          row.cnpj,
-          `Lead já existe nesta organização (casou por ${row.email ? 'e-mail' : 'razão social + telefone'})`,
-        );
+        await recordRow('duplicate', row.rowNumber, row.cnpj, 'Lead já existe nesta organização (casou por e-mail)');
         return;
       }
     }
@@ -368,49 +401,10 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
 
         if (existingLead) {
           alreadyExistsStatus = existingLead.status;
-          const isRestorable =
-            !!existingLead.deleted_at ||
-            existingLead.status === 'archived' ||
-            existingLead.status === 'unqualified';
-
-          if (isRestorable) {
-            const restoreFields: Record<string, unknown> = {
-              deleted_at: null,
-              status: 'new',
-              import_id: importId,
-            };
-            // Only overwrite fields if the CSV actually provides them
-            if (row.razao_social) restoreFields.razao_social = row.razao_social;
-            if (row.nome_fantasia) restoreFields.nome_fantasia = row.nome_fantasia;
-            // Carry the CSV contact data into the restored row so e-mail and
-            // telefone get repopulated even if the prior lead had them blank.
-            if (row.telefone) restoreFields.telefone = row.telefone;
-            if (row.phones) restoreFields.phones = row.phones;
-            if (row.email) restoreFields.email = row.email;
-            if (row.emails) restoreFields.emails = row.emails;
-            if (row.decisor) {
-              restoreFields.first_name = row.decisor.split(' ')[0] ?? null;
-              restoreFields.last_name = row.decisor.split(' ').slice(1).join(' ') || null;
-              if (row.job_title) restoreFields.job_title = row.job_title;
-            }
-            // Same attribution resolution as the insert path.
-            const restoreSource = leadSource ?? row.lead_source;
-            if (restoreSource) {
-              const normRestore = normalizeOriginFields(restoreSource, null);
-              restoreFields.lead_source = normRestore.lead_source;
-              if (normRestore.canal) restoreFields.canal = normRestore.canal;
-            }
-
-            const { data: restored, error: restoreError } = await from(supabase, 'leads')
-              .update(restoreFields)
-              .eq('id', existingLead.id)
-              .select('id')
-              .maybeSingle();
-
-            if (!restoreError && restored) {
-              successCount++;
-              return;
-            }
+          // Perdido/arquivado/excluído: NÃO reativa nem sobrescreve o contato; só avisa no relatório.
+          if (existingLead.deleted_at || OUT_OF_FUNNEL_STATUSES.has(existingLead.status)) {
+            await recordIgnored('lost_or_archived', row.rowNumber, row.cnpj);
+            return;
           }
         }
 
@@ -510,6 +504,17 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
       const pending: Array<{ row: ParsedRow; payload: Record<string, unknown> }> = [];
 
       for (const row of chunk) {
+        // Bloqueio de contato, e-mail descadastrado ou domínio na blacklist: ignorada e listada, antes de qualquer dedupe.
+        const blocked = findImportBlock(blockData, {
+          cnpj: row.cnpj,
+          emails: [row.email, ...(row.emails ?? []).map((e) => e.email)],
+          phones: [row.telefone, ...(row.phones ?? []).map((p) => p.numero)],
+        });
+        if (blocked) {
+          await recordIgnored(blocked, row.rowNumber, row.cnpj);
+          continue;
+        }
+
         const emailKey = emailKeyOf(row);
         const razaoPhoneKey = razaoPhoneKeyOf(row);
 
@@ -569,6 +574,7 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
   };
 
   await importRowsInChunks(parsed.rows);
+  await applyFitScores(dupClient, orgId, importedLeadIds);
 
   // Record parse validation errors
   for (const error of parsed.errors) {
@@ -588,10 +594,12 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
   // total_rows por causa do CHECK chk_imports_processed.
   await from(supabase, 'lead_imports')
     .update({
-      processed_rows: Math.min(parsed.totalRows, successCount + duplicateCount + totalErrorCount),
+      // `lead_import_errors.kind` e `lead_imports` não têm coluna própria para ignorados (sem migration): contam junto dos
+      // duplicados no histórico; o resumo desta resposta separa.
+      processed_rows: Math.min(parsed.totalRows, successCount + duplicateCount + ignoredCount + totalErrorCount),
       success_count: successCount,
       error_count: totalErrorCount,
-      duplicate_count: duplicateCount,
+      duplicate_count: duplicateCount + ignoredCount,
       status: 'completed',
     } as Record<string, unknown>)
     .eq('id', importId);
@@ -614,7 +622,7 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
     user_id: userId,
     type: 'import_completed',
     title: `Importação concluída: ${successCount} leads`,
-    body: totalErrorCount > 0 ? `${totalErrorCount} erro(s) encontrado(s)` : undefined,
+    body: [totalErrorCount > 0 ? `${totalErrorCount} erro(s) encontrado(s)` : null, ignoredCount > 0 ? `${ignoredCount} linha(s) ignorada(s)` : null].filter(Boolean).join(' · ') || undefined,
     resource_type: 'lead',
     metadata: { import_id: importId, success_count: successCount, error_count: totalErrorCount },
   }).catch((err) => console.error('[notification] import_completed failed:', err));
@@ -632,6 +640,10 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
       duplicateCount,
       errors: importErrors,
       warnings: importWarnings,
+      ignoredCount,
+      ignoredByReason,
+      ignored: ignoredRows,
+      ...(listFields.notices.length > 0 && { notices: listFields.notices }),
     },
   };
   } catch (err) {
@@ -642,10 +654,10 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
     console.error(`[importLeads] Aborted import=${importId} after ${successCount} successes:`, message);
     await from(supabase, 'lead_imports')
       .update({
-        processed_rows: Math.min(parsed.totalRows, successCount + duplicateCount + importErrors.length),
+        processed_rows: Math.min(parsed.totalRows, successCount + duplicateCount + ignoredCount + importErrors.length),
         success_count: successCount,
         error_count: importErrors.length,
-        duplicate_count: duplicateCount,
+        duplicate_count: duplicateCount + ignoredCount,
         status: 'failed',
       } as Record<string, unknown>)
       .eq('id', importId);

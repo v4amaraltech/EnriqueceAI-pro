@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { from } from '@/lib/supabase/from';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 import { isUuid } from '@/lib/utils/uuid';
 
 import type {
@@ -96,6 +97,7 @@ export async function fetchCadenceAnalyticsData(
       .gte('created_at', periodStart)
       .lte('created_at', periodEnd)
       .in('type', ['sent', 'opened', 'clicked', 'replied', 'meeting_scheduled'])
+      .neq('channel', SYSTEM_CHANNEL)
       .order('created_at', { ascending: true })
       .order('id', { ascending: true }),
   );

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { chunkedIn } from '@/lib/supabase/chunked-in';
 import { from } from '@/lib/supabase/from';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 
 import type { CadenceStepAnalyticsData, CadenceStepMetrics } from '../types/step-analytics';
 import { safeRate } from '../types/shared';
@@ -51,7 +52,8 @@ export async function fetchStepAnalyticsData(
       .gte('created_at', periodStart)
       .lte('created_at', periodEnd)
       .not('step_id', 'is', null)
-      .in('type', ['sent', 'opened', 'clicked', 'replied', 'meeting_scheduled']);
+      .in('type', ['sent', 'opened', 'clicked', 'replied', 'meeting_scheduled'])
+      .neq('channel', SYSTEM_CHANNEL);
     if (leadChunk) q = q.in('lead_id', leadChunk);
     return q.order('created_at', { ascending: true }).order('id', { ascending: true });
   };

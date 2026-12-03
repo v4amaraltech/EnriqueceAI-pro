@@ -6,6 +6,7 @@ import type { ActionResult } from '@/lib/actions/action-result';
 import { handleQueryError } from '@/lib/actions/handle-error';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
+import { checkManualSend } from '@/features/contact-holds/services/manual-send-guard';
 import { EmailService } from '@/features/integrations/services/email.service';
 import { recordLeadMessage } from '@/features/lead-messages/record';
 
@@ -26,6 +27,10 @@ export async function sendManualEmail(
   if (!input.to || !input.subject || !input.body) {
     return { success: false, error: 'Preencha todos os campos' };
   }
+
+  // E-mail da ficha é CONVERSA: só bloqueio `total` e e-mail descadastrado barram. Falha fechada, antes de gravar.
+  const guard = await checkManualSend({ orgId, leadId, channel: 'email', destination: input.to, purpose: 'conversation' });
+  if (guard.status !== 'allow') return { success: false, error: guard.message, code: guard.code };
 
   // Create interaction record first
   const { data: interaction, error: interactionError } = (await from(supabase, 'interactions')

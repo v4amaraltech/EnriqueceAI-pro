@@ -56,6 +56,7 @@ export interface ReportData {
 // Raw data from DB queries
 export interface RawInteraction {
   type: string;
+  channel: string;
   cadence_id: string | null;
   lead_id: string;
   created_at: string;

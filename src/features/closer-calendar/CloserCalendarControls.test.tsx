@@ -1,5 +1,4 @@
-import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CloserCalendarCard } from './status';
@@ -86,17 +85,24 @@ describe('CloserCalendarControls', () => {
         finish = resolve;
       }),
     );
-    const user = userEvent.setup();
     render(<CloserCalendarControls closerId={CLOSER} />);
 
-    await user.click(screen.getByRole('button', { name: 'Convidar para conectar agenda' }));
+    // `act` espera o React assentar: sem busca com prazo, que estourava com a máquina carregada.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Convidar para conectar agenda' }));
+    });
 
-    const sending = await screen.findByRole('button', { name: 'Enviando convite' });
+    const sending = screen.getByRole('button', { name: 'Enviando convite' });
     expect(sending).toBeDisabled();
     expect(sending).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(sending);
+    expect(inviteCloserCalendar).toHaveBeenCalledTimes(1);
 
-    finish({ success: true, data: { sent: true } });
-    expect(await screen.findByRole('button', { name: 'Convidar para conectar agenda' })).toBeEnabled();
+    // O rótulo volta um instante antes de o botão destravar; só o `act` garante os dois.
+    await act(async () => {
+      finish({ success: true, data: { sent: true } });
+    });
+    expect(screen.getByRole('button', { name: 'Convidar para conectar agenda' })).toBeEnabled();
     expect(toast.success).toHaveBeenCalledWith('Convite enviado');
     expect(refresh).toHaveBeenCalled();
   });

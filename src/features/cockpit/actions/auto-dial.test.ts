@@ -29,6 +29,8 @@ vi.mock('@/features/activities/actions/complete-dialer-call', () => ({ completeD
 vi.mock('@/lib/auth/user-directory', () => ({ resolveUserProfiles: vi.fn(async () => new Map()) }));
 vi.mock('../services/call-outcome.service', () => ({ armCockpitCallOutcome: vi.fn() }));
 vi.mock('../services/cockpit-auto-dial-flag', () => ({ isCockpitAutoDialEnabled: vi.fn(), isCockpitAutoDialLive: vi.fn() }));
+vi.mock('../services/call-outcome-auto-flag', () => ({ isCallOutcomeAutoEnabled: vi.fn(async () => false) }));
+vi.mock('../services/dialer-phone-rotation-flag', () => ({ isDialerPhoneRotationEnabled: vi.fn(async () => false) }));
 vi.mock('../services/next-call-card.service', async (orig) => ({
   ...(await orig<typeof import('../services/next-call-card.service')>()),
   buildNextCallCardForLead: vi.fn(),

@@ -239,3 +239,35 @@ describe('not_conversation (link "Não foi conversa")', () => {
     expect(reduceCockpitAutoDial(from, { type: 'not_conversation', attemptNo: 1 })).toEqual(from);
   });
 });
+
+describe('IA registrou — Desfazer (call_outcome_auto_v1)', () => {
+  const phases: CockpitAutoDialState[] = [
+    { phase: 'advancing' },
+    { phase: 'countdown', secondsLeft: 4 },
+    { phase: 'auto-completing', outcome: 'no_answer' },
+    { phase: 'waiting', until: 123 },
+    { phase: 'retry-wait', secondsLeft: 9, attempt: 2 },
+  ];
+
+  it.each(phases)('desfazer em %o volta à tela de desfecho (awaiting-sdr, answered)', (from) => {
+    expect(reduceCockpitAutoDial(from, { type: 'undo_auto_outcome' })).toEqual({ phase: 'awaiting-sdr', reason: 'answered' });
+  });
+
+  it.each([{ phase: 'off' }, { phase: 'dialing' }, { phase: 'awaiting-session' }, { phase: 'in-call' }, { phase: 'resolving' }, { phase: 'paused', reason: 'user', message: null }, { phase: 'blocked', reason: 'holiday' }] as CockpitAutoDialState[])(
+    'depois da próxima discagem (ou fora das fases) o desfazer é ignorado: %o',
+    (from) => {
+      expect(reduceCockpitAutoDial(from, { type: 'undo_auto_outcome' })).toBe(from);
+    },
+  );
+
+  it('durante religação o desfazer é ignorado', () => {
+    const from: CockpitAutoDialState = { phase: 'countdown', secondsLeft: 3, redialFrom: 'answered' };
+    expect(reduceCockpitAutoDial(from, { type: 'undo_auto_outcome' })).toBe(from);
+  });
+
+  it('countdown_seconds só troca os segundos da contagem em curso', () => {
+    expect(reduceCockpitAutoDial({ phase: 'countdown', secondsLeft: 5 }, { type: 'countdown_seconds', seconds: 8 })).toEqual({ phase: 'countdown', secondsLeft: 8 });
+    const dialing: CockpitAutoDialState = { phase: 'dialing' };
+    expect(reduceCockpitAutoDial(dialing, { type: 'countdown_seconds', seconds: 8 })).toBe(dialing);
+  });
+});

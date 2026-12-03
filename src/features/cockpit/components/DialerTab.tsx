@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { AutoDialView } from '../auto-dial.types';
 import { useAutoDialDayStats } from '../hooks/use-auto-dial-day-stats';
 import { useCockpitAutoDial, type UseCockpitAutoDialResult } from '../hooks/use-cockpit-auto-dial';
+import { useFollowupTarget } from '../hooks/use-followup-target';
 import { useMotorCallNoteSaver } from '../hooks/use-motor-call-note-saver';
 import { useMotorPanelNote } from '../hooks/use-motor-panel-note';
 import { useMotorWebphoneNotes } from '../hooks/use-motor-webphone-notes';
@@ -19,6 +20,7 @@ import { AutoDialAnsweredBlock, AutoDialUnknownResultBlock } from './AutoDialAns
 import { CockpitAutoDialBar } from './CockpitAutoDialBar';
 import type { SchedulingPreview } from './CallMeetingDialogs';
 import { DialerDaySummary } from './DialerDaySummary';
+import { FollowupDraftPanel } from './FollowupDraftPanel';
 import { MotorLeadSidePanel } from './MotorLeadSidePanel';
 import { RecoveryTag, showsRecoveryTag } from './RecoveryTag';
 import { useMotorLeadActions } from './use-motor-lead-actions';
@@ -112,6 +114,8 @@ export function DialerTabView({ engine, queue, onQueueChange, leadCardEnabled = 
     saver: noteSaver,
   });
 
+  const followup = useFollowupTarget(engine, previewOnly);
+
   // UMA instância das ações do lead para o painel e para o bloco "O lead conversou": um só conjunto de diálogos.
   const rawLeadActions = useMotorLeadActions({
     leadId: panelCard?.context.leadId ?? '',
@@ -121,9 +125,9 @@ export function DialerTabView({ engine, queue, onQueueChange, leadCardEnabled = 
     previewOnly,
     schedulingPreview,
     onLeadActed: (kind) => {
-      if (panelCard) engine.concludeExternally?.(panelCard.context.leadId, kind);
+      if (panelCard) followup.onLeadActed(panelCard.context.leadId, kind);
     },
-    scheduleCallback: engine.scheduleCallback,
+    scheduleCallback: followup.scheduleCallback,
     attemptsToday: engine.attemptNo ?? 0,
     alreadyLost: panelCard?.context.company.status === 'unqualified',
     getNotes: panelNote.getValue,
@@ -226,6 +230,7 @@ export function DialerTabView({ engine, queue, onQueueChange, leadCardEnabled = 
               status={panelCard.context.company.status}
               actions={leadActions}
               onNotConversation={(engine as EngineWithNotConversation).notConversation}
+              onWrongNumber={engine.wrongNumber ? () => void engine.wrongNumber?.() : undefined}
               redialMessage={engine.redialMessage}
               onRedial={
                 engine.redial &&
@@ -237,6 +242,8 @@ export function DialerTabView({ engine, queue, onQueueChange, leadCardEnabled = 
             />
           )}
         </div>
+
+        {followup.target && <FollowupDraftPanel key={followup.target.callId} callId={followup.target.callId} leadName={followup.target.leadName} />}
       </div>
 
       {panelCard && (

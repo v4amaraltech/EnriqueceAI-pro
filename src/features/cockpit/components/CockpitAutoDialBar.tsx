@@ -1,6 +1,6 @@
 'use client';
 
-import { Pause, Play, PhoneOff, SkipForward, Square, Zap } from 'lucide-react';
+import { Pause, Play, PhoneOff, SkipForward, Square, Undo2, Zap } from 'lucide-react';
 
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shar
 
 import type { UseCockpitAutoDialResult } from '../hooks/use-cockpit-auto-dial';
 import { AUTO_DIAL_RULES } from '../utils/auto-dial-rules';
-import { describeRetryWait, isCallInProgress } from '../utils/cockpit-auto-dial-machine';
+import { describeRetryWait, isCallInProgress, type CockpitAutoDialState } from '../utils/cockpit-auto-dial-machine';
 
 interface CockpitAutoDialBarProps {
   engine: UseCockpitAutoDialResult;
@@ -49,6 +49,12 @@ export function autoDialStatusLine(engine: Pick<UseCockpitAutoDialResult, 'state
     default:
       return engine.statusText ?? '';
   }
+}
+
+/** Nome acessível do Desfazer: cita o prazo (a contagem de 8 s, quando é ela que está rodando). */
+export function undoAriaLabel(state: CockpitAutoDialState): string {
+  if (state.phase === 'countdown' || state.phase === 'retry-wait') return `Desfazer registro da IA, disponível por ${state.secondsLeft} segundos`;
+  return 'Desfazer registro da IA, disponível até a próxima ligação';
 }
 
 export function CockpitAutoDialBar({ engine, sessionCalls, onHangup }: CockpitAutoDialBarProps) {
@@ -132,6 +138,29 @@ export function CockpitAutoDialBar({ engine, sessionCalls, onHangup }: CockpitAu
           <Button size="sm" variant="destructive" onClick={onHangup} data-testid="auto-dial-hangup">
             <PhoneOff className="mr-1.5 h-3.5 w-3.5" />
             Desligar
+          </Button>
+        )}
+      </div>
+      {/* A região fica SEMPRE montada e só o texto troca: leitor de tela anuncia o aviso quando ele aparece. */}
+      <div className={engine.autoOutcome ? 'flex flex-wrap items-center gap-2' : undefined} data-testid="auto-outcome">
+        <p
+          className={engine.autoOutcome ? 'min-w-0 flex-1 text-sm font-medium' : 'sr-only'}
+          role="status"
+          aria-live="polite"
+          data-testid="auto-outcome-text"
+        >
+          {engine.autoOutcome?.text ?? ''}
+        </p>
+        {engine.autoOutcome && engine.undoAutoOutcome && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void engine.undoAutoOutcome?.()}
+            aria-label={undoAriaLabel(state)}
+            data-testid="auto-outcome-undo"
+          >
+            <Undo2 className="mr-1.5 h-3.5 w-3.5" />
+            Desfazer
           </Button>
         )}
       </div>

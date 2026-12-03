@@ -36,8 +36,27 @@ vi.mock('@/features/integrations/services/whatsapp.service', () => ({
   },
 }));
 
+const mockCheckManualSend = vi.fn();
+vi.mock('@/features/contact-holds/services/manual-send-guard', () => ({
+  checkManualSend: (...args: unknown[]) => mockCheckManualSend(...args),
+}));
+vi.mock('@/lib/supabase/service', () => ({
+  createServiceRoleClient: vi.fn(() => mockSupabase),
+}));
+const mockLogLeadEvent = vi.fn();
+vi.mock('@/features/leads/actions/log-lead-event', () => ({
+  logLeadEvent: (...args: unknown[]) => mockLogLeadEvent(...args),
+}));
+
 import { executeActivity } from './execute-activity';
 import type { ExecuteActivityInput } from '../types';
+
+// Por padrão o guarda libera (envio normal); os testes de bloqueio trocam o retorno.
+beforeEach(() => {
+  mockCheckManualSend.mockReset();
+  mockCheckManualSend.mockResolvedValue({ status: 'allow' });
+  mockLogLeadEvent.mockReset();
+});
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -420,5 +439,181 @@ describe('executeActivity — whatsapp channel', () => {
     if (!result.success) {
       expect(result.error).toContain('Connection not found');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Envio manual respeita o bloqueio de contato (A: compor, B: "Enviado manualmente")
+// ---------------------------------------------------------------------------
+
+describe('executeActivity — guarda de envio manual', () => {
+  const blocked = (over: Record<string, unknown> = {}) => ({
+    status: 'blocked',
+    reason: 'contact_hold',
+    code: 'CONTACT_BLOCKED',
+    message: 'Envio bloqueado: este contato pediu para não ser mais procurado. Nada foi enviado.',
+    ownLead: true,
+    ...over,
+  });
+
+  /** Quantas vezes o código tentou gravar/atualizar `interactions` (a leitura de idempotência não conta). */
+  function interactionWrites() {
+    return mockFrom.mock.results
+      .map((r, i) => ({ table: mockFrom.mock.calls[i]![0] as string, chain: r.value as Record<string, ReturnType<typeof vi.fn>> }))
+      .filter((c) => c.table === 'interactions')
+      .filter((c) => c.chain.insert?.mock.calls.length || c.chain.update?.mock.calls.length);
+  }
+  /** Filtros `eq` usados no UPDATE da inscrição (prova o escopo da pausa). */
+  function pauseFilters(): Array<[string, unknown]> {
+    return mockFrom.mock.results
+      .map((r, i) => ({ table: mockFrom.mock.calls[i]![0] as string, chain: r.value as Record<string, ReturnType<typeof vi.fn>> }))
+      .filter((c) => c.table === 'cadence_enrollments' && c.chain.update?.mock.calls.length)
+      .flatMap((c) => c.chain.eq!.mock.calls as Array<[string, unknown]>);
+  }
+  function enrollmentPauses() {
+    return mockFrom.mock.results
+      .map((r, i) => ({ table: mockFrom.mock.calls[i]![0] as string, chain: r.value as Record<string, ReturnType<typeof vi.fn>> }))
+      .filter((c) => c.table === 'cadence_enrollments' && c.chain.update?.mock.calls.length)
+      .map((c) => c.chain.update!.mock.calls[0]![0]);
+  }
+
+  beforeEach(() => {
+    resetMocks();
+    mockSendEmail.mockReset();
+    mockSendWhatsApp.mockReset();
+    mockCheckAndDeductCredit.mockReset();
+  });
+
+  it.each([
+    ['compor e-mail', baseInput],
+    ['compor WhatsApp', whatsappInput],
+    ['"Enviado manualmente" e-mail', { ...baseInput, manualSend: true }],
+    ['"Enviado manualmente" WhatsApp', { ...whatsappInput, manualSend: true }],
+  ])('%s bloqueado: NADA é gravado nem enviado e a inscrição é pausada sem data', async (_name, input) => {
+    wireMocks({ interactions: [{ data: null }, { data: { id: 'int-1' } }] });
+    mockCheckManualSend.mockResolvedValue(blocked());
+
+    const result = await executeActivity(input);
+
+    expect(result).toEqual({ success: false, error: 'Envio bloqueado: este contato pediu para não ser mais procurado. Nada foi enviado.', code: 'CONTACT_BLOCKED' });
+    expect(interactionWrites()).toHaveLength(0);
+    expect(mockSendEmail).not.toHaveBeenCalled();
+    expect(mockSendWhatsApp).not.toHaveBeenCalled();
+    expect(mockCheckAndDeductCredit).not.toHaveBeenCalled();
+    expect(mockSupabase.rpc).not.toHaveBeenCalledWith('advance_enrollment_after_step', expect.anything());
+    expect(enrollmentPauses()).toEqual([{ status: 'paused', scheduled_start_at: null }]);
+    expect(mockLogLeadEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ event: 'cadence_paused', leadId: LEAD_ID, metadata: expect.objectContaining({ enrollment_id: ENROLLMENT_ID, manual: true }) }));
+  });
+
+  it('o guarda recebe a org da SESSÃO (não a do input), o destino, o passo de cadência e o registro manual', async () => {
+    wireMocks({ interactions: [{ data: null }, { data: null }] });
+    await executeActivity({ ...whatsappInput, manualSend: true, orgId: ORG_ID });
+    expect(mockCheckManualSend).toHaveBeenCalledWith({
+      orgId: 'org-1', // a do membro logado, não ORG_ID do input
+      leadId: LEAD_ID,
+      channel: 'whatsapp',
+      destination: '5511999887766',
+      purpose: 'cadence',
+      cadenceId: CADENCE_ID,
+      registerOnly: true,
+    });
+  });
+
+  it('descadastro de e-mail: mesmo caminho (pausa, nada gravado)', async () => {
+    wireMocks({ interactions: [{ data: null }] });
+    mockCheckManualSend.mockResolvedValue(blocked({ reason: 'email_suppressed', message: 'Envio bloqueado: este e-mail pediu descadastro. Nada foi enviado.' }));
+    const result = await executeActivity(baseInput);
+    expect(result).toMatchObject({ success: false, code: 'CONTACT_BLOCKED', error: 'Envio bloqueado: este e-mail pediu descadastro. Nada foi enviado.' });
+    expect(enrollmentPauses()).toHaveLength(1);
+    expect(interactionWrites()).toHaveLength(0);
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('[M3] a pausa é escopada pela org da SESSÃO (além de inscrição, lead, cadência e status ativo)', async () => {
+    wireMocks({ interactions: [{ data: null }] });
+    mockCheckManualSend.mockResolvedValue(blocked());
+    await executeActivity({ ...baseInput, orgId: ORG_ID });
+    const f = pauseFilters();
+    expect(f).toContainEqual(['org_id', 'org-1']); // da sessão, não ORG_ID do input
+    expect(f).toContainEqual(['id', ENROLLMENT_ID]);
+    expect(f).toContainEqual(['lead_id', LEAD_ID]);
+    expect(f).toContainEqual(['cadence_id', CADENCE_ID]);
+    expect(f).toContainEqual(['status', 'active']);
+    expect(f).not.toContainEqual(['org_id', ORG_ID]);
+  });
+
+  it.each(['contact_hold', 'prospecting_hold'])('[M1] %s de OUTRO lead no mesmo telefone/e-mail: barra o envio mas NÃO pausa a inscrição', async (reason) => {
+    wireMocks({ interactions: [{ data: null }] });
+    mockCheckManualSend.mockResolvedValue(blocked({ reason, ownLead: false }));
+    const result = await executeActivity(whatsappInput);
+    expect(result).toMatchObject({ success: false, code: 'CONTACT_BLOCKED' });
+    expect(enrollmentPauses()).toHaveLength(0);
+    expect(mockLogLeadEvent).not.toHaveBeenCalled();
+    expect(interactionWrites()).toHaveLength(0);
+    expect(mockSendWhatsApp).not.toHaveBeenCalled();
+  });
+
+  it.each(['contact_hold', 'prospecting_hold'])('[M1] %s do PRÓPRIO lead: barra e pausa', async (reason) => {
+    wireMocks({ interactions: [{ data: null }] });
+    mockCheckManualSend.mockResolvedValue(blocked({ reason, ownLead: true }));
+    expect(await executeActivity(whatsappInput)).toMatchObject({ success: false, code: 'CONTACT_BLOCKED' });
+    expect(enrollmentPauses()).toEqual([{ status: 'paused', scheduled_start_at: null }]);
+  });
+
+  it('[M1] descadastro do próprio destino pausa como antes (mesmo sem ownLead)', async () => {
+    wireMocks({ interactions: [{ data: null }] });
+    mockCheckManualSend.mockResolvedValue(blocked({ reason: 'email_suppressed', ownLead: undefined }));
+    await executeActivity(baseInput);
+    expect(enrollmentPauses()).toHaveLength(1);
+  });
+
+  it('prospeccao (já respondeu/reunião): a cadência para, inscrição pausada', async () => {
+    wireMocks({ interactions: [{ data: null }] });
+    mockCheckManualSend.mockResolvedValue(blocked({ reason: 'prospecting_hold' }));
+    expect((await executeActivity(whatsappInput))).toMatchObject({ success: false, code: 'CONTACT_BLOCKED' });
+    expect(enrollmentPauses()).toHaveLength(1);
+  });
+
+  it('modo teste: nada gravado, NÃO pausa (o passo continua pendente) e o código é próprio', async () => {
+    wireMocks({ interactions: [{ data: null }] });
+    mockCheckManualSend.mockResolvedValue(blocked({ reason: 'test_mode', code: 'TEST_MODE_BLOCKED', message: 'Esta cadência está em modo teste: só envia para números e e-mails da equipe. Nada foi enviado.' }));
+    const result = await executeActivity(baseInput);
+    expect(result).toMatchObject({ success: false, code: 'TEST_MODE_BLOCKED' });
+    expect(enrollmentPauses()).toHaveLength(0);
+    expect(interactionWrites()).toHaveLength(0);
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('falha ao conferir: FALHA FECHADA — nada gravado/enviado, não pausa, atividade volta à fila', async () => {
+    wireMocks({ interactions: [{ data: null }] });
+    mockCheckManualSend.mockResolvedValue({ status: 'error', code: 'SEND_CHECK_FAILED', message: 'Não foi possível conferir se este contato pode receber mensagens. Nada foi enviado. Tente de novo em instantes.' });
+    const result = await executeActivity(whatsappInput);
+    expect(result).toMatchObject({ success: false, code: 'SEND_CHECK_FAILED' });
+    expect(enrollmentPauses()).toHaveLength(0);
+    expect(interactionWrites()).toHaveLength(0);
+    expect(mockSendWhatsApp).not.toHaveBeenCalled();
+  });
+
+  it('idempotência intacta: passo já executado reconcilia sem consultar o guarda', async () => {
+    wireMocks({ interactions: [{ data: { id: 'existing-int' } }] });
+    const result = await executeActivity(baseInput);
+    expect(result.success).toBe(true);
+    expect(mockCheckManualSend).not.toHaveBeenCalled();
+  });
+
+  it('canais sem envio externo (ligação, pesquisa) não passam pelo guarda', async () => {
+    wireMocks({ interactions: [{ data: null }, { data: null }, { data: { id: 'int-9' } }] }); // idempotência, reuso de ligação, insert
+    const result = await executeActivity({ ...baseInput, channel: 'phone', to: '' });
+    expect(result.success).toBe(true);
+    expect(mockCheckManualSend).not.toHaveBeenCalled();
+  });
+
+  it('liberado: o fluxo atual segue (grava, envia e avança)', async () => {
+    mockSendEmail.mockResolvedValue({ success: true, messageId: 'm-1', threadId: 't-1', rfcMessageId: 'r-1' });
+    wireMocks({ interactions: [{ data: null }, { data: { id: 'int-1' } }, { data: null }] });
+    const result = await executeActivity(baseInput);
+    expect(result).toEqual({ success: true, data: { interactionId: 'int-1' } });
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+    expect(enrollmentPauses()).toHaveLength(0);
   });
 });

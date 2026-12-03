@@ -148,6 +148,35 @@ export function buildRateKpi(
   return { actual, target, pct, status: getRateStatus(pct) };
 }
 
+export interface PerUnitKpi {
+  /** Ligações por reunião marcada; `null` sem reunião marcada. */
+  actual: number | null;
+  /** Meta derivada (meta de ligações ÷ meta de marcadas); `null` sem meta. */
+  target: number | null;
+  /** meta ÷ real (quanto MENOR o real, melhor) — `null` sem meta ou sem real. */
+  pct: number | null;
+  status: PaceStatus;
+}
+
+/**
+ * Quantas ligações o SDR precisa para marcar 1 reunião (ligações ÷ marcadas).
+ * Quanto MENOR, melhor: a saúde é meta ÷ real, com os mesmos cortes das taxas.
+ * Sem reunião marcada mas com ligações → vermelho (não converteu nenhuma).
+ */
+export function buildPerUnitKpi(
+  calls: number,
+  scheduled: number,
+  callsTarget: number,
+  scheduledTarget: number,
+): PerUnitKpi {
+  const actual = scheduled > 0 ? calls / scheduled : null;
+  const target = callsTarget > 0 && scheduledTarget > 0 ? callsTarget / scheduledTarget : null;
+  if (target === null) return { actual, target, pct: null, status: 'neutral' };
+  if (actual === null) return { actual, target, pct: null, status: calls > 0 ? 'critical' : 'neutral' };
+  const pct = actual > 0 ? target / actual : null;
+  return { actual, target, pct, status: getRateStatus(pct) };
+}
+
 /** "9,5" / "106" — 1 casa decimal só quando o ritmo é pequeno (igual ao Sales Hub). */
 export function formatPerDay(n: number): string {
   return n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: n < 10 ? 1 : 0 });

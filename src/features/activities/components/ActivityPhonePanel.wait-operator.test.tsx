@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -86,8 +86,10 @@ function panel() {
 
 async function hangUp(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Ligar' }));
-  await screen.findByRole('button', { name: 'Encerrar ligação' });
-  await user.click(screen.getByRole('button', { name: 'Encerrar ligação' }));
+  const end = await screen.findByRole('button', { name: 'Encerrar ligação' });
+  // Enquanto a ação de ligar não termina o botão fica travado e o clique se perde.
+  await waitFor(() => expect(end).toBeEnabled());
+  await user.click(end);
   await screen.findByText(/Confirmando com a operadora/, undefined, { timeout: 5_000 });
 }
 
@@ -122,18 +124,30 @@ describe('ActivityPhonePanel espera a operadora antes do Resultado', () => {
     await screen.findByRole('dialog', { name: /Resultado da Ligação/ });
     expect(screen.getByText(/O que aconteceu\?/)).toBeInTheDocument();
     expect(screen.queryByText(/Ninguém atendeu/)).toBeNull();
-  }, 15_000);
+  });
 
   it('se a operadora não responder, abre mesmo assim depois do teto de espera', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    // Relógio parado: só o teste anda o tempo, e cada clique já espera as ações terminarem.
+    // Nada aqui depende da velocidade da máquina.
+    vi.useFakeTimers();
     render(panel());
-    await hangUp(user);
+    const click = (name: string) =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name }));
+      });
+    await click('Ligar');
+    expect(screen.getByRole('button', { name: 'Encerrar ligação' })).toBeEnabled();
+    await click('Encerrar ligação');
+    expect(screen.getByText(/Confirmando com a operadora/)).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OPERATOR_CONFIRM_MAX_WAIT_MS - 100);
+    });
     expect(screen.queryByRole('dialog', { name: /Resultado da Ligação/ })).toBeNull();
 
-    act(() => {
-      vi.advanceTimersByTime(OPERATOR_CONFIRM_MAX_WAIT_MS + 10);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(110);
     });
-    await screen.findByRole('dialog', { name: /Resultado da Ligação/ }, { timeout: 5_000 });
-  }, 15_000);
+    expect(screen.getByRole('dialog', { name: /Resultado da Ligação/ })).toBeInTheDocument();
+  });
 });

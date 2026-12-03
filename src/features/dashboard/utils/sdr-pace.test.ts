@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  buildPerUnitKpi,
   buildRateKpi,
   buildVolumeKpi,
   formatPerDay,
@@ -156,6 +157,26 @@ describe('buildRateKpi', () => {
     const noGoal = buildRateKpi(4, 46, 20, 0);
     expect(noGoal.target).toBeNull();
     expect(noGoal.status).toBe('neutral');
+  });
+});
+
+describe('buildPerUnitKpi', () => {
+  it('Ligações p/ 1 reunião 834/4 contra 1.800/16 → 208,5 / 112,5, vermelho', () => {
+    const kpi = buildPerUnitKpi(834, 4, 1800, 16);
+    expect(kpi.actual).toBe(208.5);
+    expect(kpi.target).toBe(112.5);
+    expect(Math.round((kpi.pct ?? 0) * 100)).toBe(54);
+    expect(kpi.status).toBe('critical');
+  });
+
+  it('menos ligações por reunião que a meta → verde', () => {
+    expect(buildPerUnitKpi(500, 5, 1800, 16).status).toBe('above'); // 100 contra 112,5
+  });
+
+  it('ligações sem nenhuma marcada → vermelho; sem nada → neutro; sem meta → neutro', () => {
+    expect(buildPerUnitKpi(10, 0, 1800, 16)).toMatchObject({ actual: null, status: 'critical' });
+    expect(buildPerUnitKpi(0, 0, 1800, 16)).toMatchObject({ actual: null, status: 'neutral' });
+    expect(buildPerUnitKpi(834, 4, 0, 16)).toMatchObject({ target: null, status: 'neutral' });
   });
 });
 

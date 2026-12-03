@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { MarkLeadLostDialog } from '@/features/leads/components/MarkLeadLostDialog';
 
+import { useMeetingPrefill } from '../hooks/use-meeting-prefill';
 import { callNoteKey, readCallNote, writeCallNote } from '../utils/call-note-draft';
 import { appendNoteLine } from '../utils/referral';
 
@@ -73,6 +74,7 @@ export function useMotorLeadActions({
   const [callbackNotes, setCallbackNotes] = useState('');
   const [callbackBusy, setCallbackBusy] = useState(false);
   const [referOpen, setReferOpen] = useState(false);
+  const meeting = useMeetingPrefill(leadId, !simulated && !previewOnly);
 
   // Trocou de lead: diálogos abertos do lead anterior não podem agir sobre o novo (a instância vive na tela da discagem).
   const [trackedLeadId, setTrackedLeadId] = useState(leadId);
@@ -91,6 +93,7 @@ export function useMotorLeadActions({
       toast.message(SIMULATED_NOTICE);
       return;
     }
+    meeting.request();
     setWeekSession((n) => n + 1);
     setWeekOpen(true);
   }
@@ -137,6 +140,9 @@ export function useMotorLeadActions({
         open={weekOpen}
         onOpenChange={setWeekOpen}
         preview={schedulingPreview}
+        initialDate={meeting.prefill?.date}
+        initialTime={meeting.prefill?.time}
+        sourceCallAt={meeting.prefill?.callAt}
         onChoose={(next) => {
           setChoice(next);
           setWeekOpen(false);
@@ -151,10 +157,13 @@ export function useMotorLeadActions({
           leadName={leadName}
           leadEmail={leadEmail}
           preview={schedulingPreview}
+          spokenEmail={meeting.prefill?.email}
+          sourceCallAt={meeting.prefill?.callAt}
           onOpenChange={(next) => {
             if (!next) setChoice(null);
           }}
           onScheduled={() => {
+            meeting.markUsed(choice.start);
             setChoice(null);
             onLeadActed?.('scheduled');
           }}

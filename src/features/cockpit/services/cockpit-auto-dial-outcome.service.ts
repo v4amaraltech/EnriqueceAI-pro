@@ -4,6 +4,7 @@ import { from } from '@/lib/supabase/from';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 
 import { applySdrCallResult } from '@/features/calls/services/apply-sdr-call-result';
+import { mergeCallsMetadata } from '@/features/calls/services/merge-calls-metadata';
 import { undoAiReturnAfterRedial } from '@/features/calls/services/undo-ai-return-after-redial.service';
 import type { CallDisposition } from '@/features/calls/types';
 
@@ -11,8 +12,10 @@ import type { AutoDialAnsweredClassification, AutoDialCarrierHangup, AutoDialCon
 import { extractAmd, extractAutoHangup, getAnsweredVerdict, type AnsweredVerdict } from '../utils/answered-verdict';
 import { AUTO_DIAL_RULES, isLastAttemptOfDay, type AutoDialRules } from '../utils/auto-dial-rules';
 import { dispositionForExternalConclusion, type ExternalConclusionKind } from '../utils/external-conclusion';
+import { AUTO_OUTCOME_WRITTEN_KEY, isAutoOutcomeCancelled, readAutoOutcomeMarker } from '../utils/auto-outcome';
 import { buildNoAnswerNote } from '../utils/no-answer-note';
 import { AUTO_DIAL_METADATA_KEY, loadLeadCallStats } from './cockpit-auto-dial.service';
+import { revertMotorWrites } from './cockpit-auto-outcome-revert';
 
 /**
  * Desfecho das ligações do motor. NUNCA chama `completeDialerCall` (ele avança a cadência; o Cockpit não, D6).
@@ -38,13 +41,14 @@ async function dispositionWasWritten(supabase: SupabaseClient, orgId: string, ca
   return !error && data?.sdr_disposition === expected;
 }
 
-interface MotorCallRow {
+export interface MotorCallRow {
   id: string;
   user_id: string | null;
   lead_id: string | null;
   answered_at: string | null;
   duration_seconds: number | null;
   hangup_cause: string | null;
+  destination: string | null;
   sdr_disposition: string | null;
   notes: string | null;
   created_at: string | null;
@@ -52,14 +56,14 @@ interface MotorCallRow {
   metadata: Record<string, unknown> | null;
 }
 
-async function loadMotorCall(
+export async function loadMotorCall(
   supabase: SupabaseClient,
   orgId: string,
   userId: string,
   callId: string,
 ): Promise<MotorCallRow | null | 'error'> {
   const { data, error } = (await from(supabase, 'calls')
-    .select('id, user_id, lead_id, answered_at, duration_seconds, hangup_cause, sdr_disposition, notes, created_at, started_at, metadata')
+    .select('id, user_id, lead_id, answered_at, duration_seconds, hangup_cause, destination, sdr_disposition, notes, created_at, started_at, metadata')
     .eq('id', callId)
     .eq('org_id', orgId)
     .maybeSingle()) as { data: MotorCallRow | null; error: { message: string } | null };
@@ -69,6 +73,14 @@ async function loadMotorCall(
   const createdAt = data.created_at ? Date.parse(data.created_at) : Number.NaN;
   const recent = Number.isFinite(createdAt) && Date.now() - createdAt <= OWN_CALL_GRACE_MS;
   return marked || recent ? data : null;
+}
+
+/** O Desfazer já aconteceu para esta ligação (marcador com `undone_at`, e não "não mostrado")? Leitura fresca. */
+async function autoOutcomeWasUndone(supabase: SupabaseClient, orgId: string, userId: string, callId: string): Promise<boolean> {
+  const fresh = await loadMotorCall(supabase, orgId, userId, callId);
+  if (fresh === 'error' || !fresh) return false;
+  const marker = readAutoOutcomeMarker(fresh.metadata);
+  return Boolean(marker?.undone_at) && !isAutoOutcomeCancelled(fresh.metadata);
 }
 
 /** Religação ("Ligar de novo"): sem atendimento ela NUNCA recebe desfecho; já houve conversa na ligação anterior. */
@@ -153,6 +165,13 @@ export async function resolveMotorNoAnswer(input: {
   countClient?: SupabaseClient;
   /** O SDR (ou o veredito) disse que NÃO foi conversa: a atendida é tratada como não atendida. */
   notConversation?: boolean;
+  /** "IA registrou" ligado para a org: anota o que o motor gravou (desfecho e nota) para o Desfazer reverter. */
+  trackAutoOutcome?: boolean;
+  /**
+   * O desfecho foi escolhido pelo SDR (clique em "Não foi conversa"), não pelo registro automático da IA. Vale mesmo depois
+   * do Desfazer: as checagens de "desfeito" (e o rastreio do Desfazer) só existem para o registro AUTOMÁTICO.
+   */
+  bySdr?: boolean;
 }): Promise<AutoDialNoAnswerResult | { status: 'error' }> {
   const { supabase, orgId, userId, callId, now } = input;
   const rules = input.rules ?? AUTO_DIAL_RULES;
@@ -180,6 +199,9 @@ export async function resolveMotorNoAnswer(input: {
     // espelhado na interação da ligação), e só quando a ligação ainda não tem nota (nunca cobre texto do SDR).
     const note = call.notes?.trim() ? undefined : buildNoAnswerNote(call.started_at ?? call.created_at ?? now, attemptNo, rules.maxAttemptsPerDay);
     const disposition = call.answered_at ? machineDisposition(call, verdict) : 'no_answer';
+    // O SDR desfez o "IA registrou" antes de a gravação começar: o motor não grava o desfecho por ele.
+    const guardAuto = Boolean(input.trackAutoOutcome) && !input.bySdr;
+    if (guardAuto && (await autoOutcomeWasUndone(supabase, orgId, userId, callId))) return { status: 'refused' };
     const written = await applySdrCallResult(supabase, {
       orgId,
       userId,
@@ -190,6 +212,17 @@ export async function resolveMotorNoAnswer(input: {
       via: 'webphone',
     });
     if (!written.success || !(await dispositionWasWritten(supabase, orgId, callId, disposition))) return { status: 'error' };
+    // "IA registrou" ligado: anota o que o motor gravou em chave PRÓPRIA (nunca reescreve o marcador, então não apaga o
+    // `undone_at`). Se o Desfazer caiu no meio, o que acabou de ser gravado é revertido aqui mesmo.
+    if (guardAuto) {
+      const w = { disposition: disposition as 'voicemail' | 'no_answer', note: note ?? null };
+      const merged = await mergeCallsMetadata(supabase, callId, { [AUTO_OUTCOME_WRITTEN_KEY]: { ...w, at: now.toISOString() } }, { orgId });
+      if (merged.error) console.error('[cockpit-auto-dial] anotação do desfecho da IA:', merged.error);
+      if (await autoOutcomeWasUndone(supabase, orgId, userId, callId)) {
+        await revertMotorWrites(supabase, { orgId, callId, leadId: call.lead_id, written: w });
+        return { status: 'refused' };
+      }
+    }
     return { status: 'recorded', attemptNo };
   } catch (err) {
     console.error('[cockpit-auto-dial] no-answer:', err instanceof Error ? err.message : 'erro');

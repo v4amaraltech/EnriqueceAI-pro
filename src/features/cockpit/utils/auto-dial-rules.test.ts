@@ -201,7 +201,7 @@ describe('brtStartOfDay', () => {
 
 describe('constantes', () => {
   it('batem com as decisões do usuário', () => {
-    expect(AUTO_DIAL_RULES).toMatchObject({ maxAttemptsPerDay: 3, minGapMs: 3_600_000, dailyCap: 400, dailyCapMax: 400, windowStartHour: 8, windowEndHour: 20 });
+    expect(AUTO_DIAL_RULES).toMatchObject({ maxAttemptsPerDay: 3, maxAttemptsPerNumberPerDay: 3, minGapMs: 3_600_000, dailyCap: 400, dailyCapMax: 400, windowStartHour: 8, windowEndHour: 20 });
     expect([...AUTO_DIAL_RULES.blockedHoldTypes]).toEqual(['total', 'prospeccao']);
   });
 });

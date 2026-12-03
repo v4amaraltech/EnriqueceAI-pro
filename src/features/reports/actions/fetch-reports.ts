@@ -62,7 +62,7 @@ export async function fetchReportData(
   if (isUuid(sdrId)) enrollmentsQuery = enrollmentsQuery.eq('enrolled_by', sdrId);
 
   let interactionsQuery = from(supabase, 'interactions')
-    .select('type, cadence_id, lead_id, created_at, performed_by')
+    .select('type, channel, cadence_id, lead_id, created_at, performed_by')
     .eq('org_id', orgId)
     .gte('created_at', sinceDate);
   if (untilDate) interactionsQuery = interactionsQuery.lte('created_at', untilDate);

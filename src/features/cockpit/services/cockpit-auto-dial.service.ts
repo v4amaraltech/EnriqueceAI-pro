@@ -33,6 +33,11 @@ import { extractAutoHangup } from '../utils/answered-verdict';
 import { fetchCockpitCandidates } from './cockpit-candidates.service';
 import { POSTGREST_MAX_ROWS, fetchRecoveryCandidates, loadFutureReturnLeadIds, loadRecoveryHoldoutLeadIds } from './cockpit-recovery-candidates.service';
 import { isCockpitAutoDialEnabled, isCockpitAutoDialLive } from './cockpit-auto-dial-flag';
+import { isDialerPhoneRotationEnabled } from './dialer-phone-rotation-flag';
+import { checkSendBlock } from '@/features/contact-holds/services/send-block';
+import { resolveDialTarget } from './dial-target.service';
+import { loadActivePhoneFlags } from './lead-phone-flags.service';
+import { isPhoneFlagged } from '../utils/dial-phones';
 import { loadSignalsInChunks } from './next-call-card.service';
 import { loadCallbackTarget } from './callback-contact.service';
 
@@ -550,7 +555,7 @@ async function hasPendingPastReturn(client: SupabaseClient, orgId: string, leadI
 // ---------------------------------------------------------------------------
 
 export type DialGateResult =
-  | { ok: true; live: boolean; phone: string; attemptNo: number; leadId: string; contactId?: string }
+  | { ok: true; live: boolean; phone: string; attemptNo: number; leadId: string; contactId?: string; /** "Principal", "Número 2 de 3" ou "Contato" (só com a rotação ligada). */ phoneLabel?: string }
   | { ok: false; code: AutoDialGateCode };
 
 /**
@@ -666,8 +671,26 @@ export async function checkDialGate(input: {
     }
     // `contactId` só quando o número discado é o do contato do retorno.
     const contactPhone = target?.phone ?? null;
-    const phone = previous ? previous.phone : (contactPhone ?? lead.telefone?.trim());
-    if (!phone) return refuse('no_phone');
+    const basePhone = previous ? previous.phone : (contactPhone ?? lead.telefone?.trim());
+
+    // Fase 5 (`dialer_phone_rotation_v1`). Chave desligada: nada disto roda e o motor disca como sempre. Ligada:
+    //  - religação/sequência seguem no MESMO número; se ele foi marcado como errado, recusam com o código delas;
+    //  - ligação nova escolhe o número no FIM do portão (`resolveDialTarget`: rotação, marcas, teto por número e bloqueio por
+    //    número), depois de conferidas as regras do lead (assim o bloqueio do próprio lead continua saindo como `held`).
+    const rotationOn = await isDialerPhoneRotationEnabled(scope);
+    // Retorno com contato INDICADO: o número é o do indicado (o cartão espera esse contactId); a rotação não interfere. Marcado
+    // como errado ou bloqueado => recusa (o lead sai da sessão) em vez de cair no principal e voltar como `card_changed`.
+    const toIndicated = rotationOn && !previous && Boolean(contactPhone && target);
+    const rotate = rotationOn && !previous && !toIndicated;
+    if (!basePhone && !rotate) return refuse('no_phone');
+    if (rotationOn && (previous || toIndicated)) {
+      const marks = await loadActivePhoneFlags(client, orgId, leadId);
+      // Chave ligada: sem ler as marcas não se disca (nunca libera por engano).
+      if (marks.status !== 'ok') return refuse('phone_check_failed');
+      if (isPhoneFlagged((previous ? previous.phone : contactPhone) as string, marks.flags.map((f) => f.phone_digits))) {
+        return refuse(previous ? (input.redialOf ? 'redial_unavailable' : 'sequence_unavailable') : 'no_dialable_phone');
+      }
+    }
 
     if (holds.error || !holds.data) return refuse('error');
     if (!callStats) return refuse('error');
@@ -761,10 +784,49 @@ export async function checkDialGate(input: {
       if (noAction.has(leadId)) return refuse('lead_unavailable');
     }
 
+    if (toIndicated) {
+      const block = await checkSendBlock(client, { orgId, leadId, phones: [contactPhone as string] });
+      if (block.status === 'error') return refuse('error');
+      if (block.status === 'blocked') return refuse('held');
+    }
+
+    // Rotação: escolhe o número entre os do lead. Nada de leitura quebrada libera por engano: sem as marcas ou sem o
+    // bloqueio de contato, recusa; falha só nos números volta ao principal, DEPOIS de conferir se ele está marcado.
+    if (rotate) {
+      const resolved = await resolveDialTarget({
+        client,
+        orgId,
+        leadId,
+        now,
+        telefone: lead.telefone,
+        preferred: null,
+        maxPerNumberPerDay: rules.maxAttemptsPerNumberPerDay,
+      });
+      if (resolved.status === 'none') return refuse(resolved.empty ? 'no_phone' : 'no_dialable_phone');
+      if (resolved.status === 'error' && resolved.stage === 'block') return refuse('error');
+      if (resolved.status === 'error' && resolved.stage === 'flags') return refuse('phone_check_failed');
+      if (resolved.status === 'ok') {
+        return {
+          ok: true,
+          live,
+          phone: resolved.target.phone,
+          phoneLabel: resolved.target.label,
+          attemptNo: callStats.callsToday + 1,
+          leadId,
+          ...(resolved.target.contactId ? { contactId: resolved.target.contactId } : {}),
+        };
+      }
+      // Leitura dos números falhou (stage 'data'): volta ao principal de sempre, mas só se ele não estiver marcado.
+      if (!basePhone) return refuse('no_phone');
+      const marks = await loadActivePhoneFlags(client, orgId, leadId);
+      if (marks.status !== 'ok') return refuse('phone_check_failed');
+      if (isPhoneFlagged(basePhone, marks.flags.map((f) => f.phone_digits))) return refuse('no_dialable_phone');
+    }
+
     return {
       ok: true,
       live,
-      phone,
+      phone: basePhone as string,
       attemptNo: callStats.callsToday + 1,
       leadId,
       ...(contactPhone && target ? { contactId: target.contactId } : {}),

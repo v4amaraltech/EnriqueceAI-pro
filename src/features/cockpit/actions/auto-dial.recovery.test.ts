@@ -21,6 +21,8 @@ vi.mock('@/features/calls/services/apply-sdr-call-result', () => ({ applySdrCall
 vi.mock('@/features/calls/services/merge-calls-metadata', () => ({ mergeCallsMetadata: vi.fn() }));
 vi.mock('../services/call-outcome.service', () => ({ armCockpitCallOutcome: vi.fn() }));
 vi.mock('../services/cockpit-auto-dial-flag', () => ({ isCockpitAutoDialEnabled: vi.fn(), isCockpitAutoDialLive: vi.fn() }));
+vi.mock('../services/call-outcome-auto-flag', () => ({ isCallOutcomeAutoEnabled: vi.fn(async () => false) }));
+vi.mock('../services/dialer-phone-rotation-flag', () => ({ isDialerPhoneRotationEnabled: vi.fn(async () => false) }));
 vi.mock('../services/next-call-card.service', async (orig) => ({
   ...(await orig<typeof import('../services/next-call-card.service')>()),
   buildNextCallCardForLead: vi.fn(),

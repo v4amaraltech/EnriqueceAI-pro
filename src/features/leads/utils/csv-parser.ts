@@ -12,6 +12,7 @@
 import Papa from 'papaparse';
 
 import { isValidCnpj, stripCnpj } from './cnpj';
+import { LIST_FIELDS, LIST_VALUE_MAX_CHARS, type ListFieldKey, normalizeFieldName } from './list-fields';
 
 export interface CsvParseResult {
   rows: ParsedRow[];
@@ -19,6 +20,8 @@ export interface CsvParseResult {
   /** Non-fatal issues — the row WAS imported, but something was adjusted or dropped. */
   warnings: ParseWarning[];
   totalRows: number;
+  /** Colunas "motivo da escolha" / "fonte da lista" presentes no cabeçalho. */
+  listColumns?: ListFieldKey[];
 }
 
 export interface ParsedRow {
@@ -43,6 +46,12 @@ export interface ParsedRow {
   website?: string;
   instagram?: string;
   linkedin?: string;
+  /** "Motivo da escolha". */
+  list_reason?: string;
+  /** "Fonte da lista". */
+  list_source?: string;
+  /** Presente quando `lead_source` veio da "Fonte da lista"; `other` = origem que valeria sem essa coluna. */
+  source_from_list?: { other?: string };
 }
 
 export interface ParseError {
@@ -143,6 +152,12 @@ function processRows(records: string[][], cnpjIndex: number, headers: string[]):
 
   // Order matters — most specific labels first so they don't get hijacked.
   const cnpjIdx = cnpjIndex; if (cnpjIdx >= 0) usedIndexes.add(cnpjIdx);
+  // Pelo nome exato. Só LÊ: a detecção das demais colunas segue igual (quem decide o destino é a importação).
+  const listColumns = LIST_FIELDS.flatMap(({ key, name }) => {
+    const index = headers.findIndex((h, i) => i !== cnpjIdx && normalizeFieldName(h) === normalizeFieldName(name));
+    return index < 0 ? [] : [{ key, index }];
+  });
+  const listSourceIndex = listColumns.find((c) => c.key === 'list_source')?.index ?? -1;
   const fantasiaIndex = detectColumn(
     ['nome_fantasia', 'nome fantasia', 'fantasia', 'trade_name'],
     ['fantasia', 'trade_name', 'trade name'],
@@ -155,10 +170,16 @@ function processRows(records: string[][], cnpjIndex: number, headers: string[]):
     ['cargo', 'job_title', 'job title', 'posição', 'posicao', 'role', 'function', 'função'],
     ['cargo', 'function', 'função', 'posição', 'posicao', 'job title', 'job_title', 'position', 'role', 'title'],
   );
-  const sourceIndex = detectColumn(
-    ['lead_source', 'origem', 'fonte', 'source'],
-    ['lead_source', 'origem', 'fonte', 'source'],
-  );
+  const SOURCE_NAMES = ['lead_source', 'origem', 'fonte', 'source'];
+  const sourceIndex = detectColumn(SOURCE_NAMES, SOURCE_NAMES);
+  // "Fonte da lista" virou a origem: guarda qual seria a origem sem ela, para quando o campo personalizado a receber.
+  const originIsList = sourceIndex >= 0 && sourceIndex === listSourceIndex;
+  const otherSource = (match: (h: string) => boolean) => headers.findIndex((h, i) => !usedIndexes.has(i) && i !== listSourceIndex && match(h));
+  let otherSourceIndex = -1;
+  if (originIsList) {
+    otherSourceIndex = otherSource((h) => SOURCE_NAMES.includes(h));
+    if (otherSourceIndex < 0) otherSourceIndex = otherSource((h) => SOURCE_NAMES.some((p) => h.includes(p)));
+  }
   // Apollo / Lemit exports split decisor across first_name + last_name. When
   // both exist we combine them; the per-row read picks up whichever is set.
   const firstNameIndex = detectColumn(
@@ -325,6 +346,7 @@ function processRows(records: string[][], cnpjIndex: number, headers: string[]):
       razao_social: razaoSocial,
       nome_fantasia: cellAt(fantasiaIndex),
       lead_source: cellAt(sourceIndex),
+      ...(originIsList && cellAt(sourceIndex) && { source_from_list: { other: cellAt(otherSourceIndex) } }),
       telefone,
       phones: phonesArr.length > 0 ? phonesArr : undefined,
       email,
@@ -334,10 +356,14 @@ function processRows(records: string[][], cnpjIndex: number, headers: string[]):
       website: cellAt(websiteIndex),
       instagram: cellAt(instagramIndex),
       linkedin: cellAt(linkedinIndex),
+      ...Object.fromEntries(listColumns.flatMap(({ key, index }) => {
+        const value = cellAt(index)?.slice(0, LIST_VALUE_MAX_CHARS);
+        return value ? [[key, value]] : [];
+      })),
     });
   }
 
-  return { rows, errors, warnings, totalRows };
+  return { rows, errors, warnings, totalRows, ...(listColumns.length > 0 && { listColumns: listColumns.map((c) => c.key) }) };
 }
 
 /**

@@ -27,6 +27,7 @@ export function makeAutoDialClient(db: AutoDialDb) {
       const eq: Record<string, unknown> = {};
       const inList: Record<string, unknown[]> = {};
       let head = false;
+      let slice: [number, number] | null = null;
       let wantCount = false;
       const pick = (r: Row, col: string): unknown => {
         // `metadata->>chave` (texto) e `metadata->chave` (json): os dois leem a chave dentro do objeto.
@@ -37,7 +38,8 @@ export function makeAutoDialClient(db: AutoDialDb) {
       const run = (): Result => {
         db.reads.push({ table, eq: { ...eq }, inList: { ...inList } });
         if (db.failReads.has(table)) return { data: null, error: { message: `falha de leitura em ${table}` }, count: null };
-        const rows = (db.tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
+        let rows = (db.tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
+        if (slice) rows = rows.slice(slice[0], slice[1] + 1);
         return { data: head ? null : rows, error: null, count: wantCount ? rows.length : null };
       };
       const b: Record<string, unknown> = {};
@@ -82,6 +84,10 @@ export function makeAutoDialClient(db: AutoDialDb) {
         return b;
       };
       b.limit = () => b;
+      b.range = (from: number, to: number) => {
+        slice = [from, to];
+        return b;
+      };
       b.order = () => b;
       b.maybeSingle = async () => {
         const r = run();

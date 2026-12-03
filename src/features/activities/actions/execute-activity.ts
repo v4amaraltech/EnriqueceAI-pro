@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
+import { createServiceRoleClient } from '@/lib/supabase/service';
 
 import { EmailService } from '@/features/integrations/services/email.service';
 import { htmlToText } from '@/features/lead-messages/body-text';
@@ -21,6 +22,7 @@ import type { InteractionRow } from '@/features/cadences/types';
 import { toPlainText } from '@/lib/utils/html-to-plaintext';
 import { withTimeout } from '@/lib/utils/with-timeout';
 
+import { checkManualSend } from '@/features/contact-holds/services/manual-send-guard';
 import { markLeadContacted } from '@/features/leads/actions/mark-contacted';
 import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
 import { createNotification } from '@/features/notifications/services/notification.service';
@@ -65,6 +67,8 @@ export async function executeActivity(
   const auth = await getAuthOrgIdResult();
   if (!auth.success) return auth;
   const { userId, supabase } = auth.data;
+  // A org da SESSÃO (nunca a do input) é a que vale para conferir o bloqueio de contato.
+  const sessionOrgId = auth.data.orgId;
 
   const {
     enrollmentId,
@@ -103,6 +107,32 @@ export async function executeActivity(
     await advanceEnrollment(supabase, { enrollmentId, cadenceId, stepId, userId, leadId, to: input.to, orgId });
     revalidatePath('/atividades');
     return { success: true, data: { interactionId: existingInteraction.id } };
+  }
+
+  // Envio manual respeita o bloqueio de contato, o descadastro de e-mail e o modo teste, como o envio automático.
+  // Vale também para "Enviado manualmente" (é registro de envio frio). Antes de gravar QUALQUER interação.
+  if (channel === 'email' || channel === 'whatsapp') {
+    const guard = await checkManualSend({
+      orgId: sessionOrgId,
+      leadId,
+      channel,
+      destination: to,
+      purpose: 'cadence',
+      cadenceId,
+      registerOnly: manualSend,
+    });
+    if (guard.status !== 'allow') {
+      // Descadastro do e-mail: a inscrição é pausada sem data (sai da fila), como o motor faz. Bloqueio de contato: só pausa
+      // quando é do PRÓPRIO lead; se for de OUTRO lead com o mesmo telefone/e-mail (central, contador), barra o envio mas
+      // não pausa a inscrição de quem o SDR escolheu. Modo teste e falha de leitura não pausam: o passo segue pendente.
+      const pause =
+        guard.status === 'blocked' &&
+        (guard.reason === 'email_suppressed' || ((guard.reason === 'contact_hold' || guard.reason === 'prospecting_hold') && guard.ownLead === true));
+      if (guard.status === 'blocked' && pause) {
+        await pauseEnrollmentForBlock({ enrollmentId, cadenceId, leadId, orgId: sessionOrgId, userId, reason: guard.reason });
+      }
+      return { success: false, error: guard.message, code: guard.code };
+    }
   }
 
   // Para channel=phone, reaproveita a interaction `internal_api4com` que
@@ -293,6 +323,45 @@ export async function executeActivity(
   revalidatePath('/atividades');
 
   return { success: true, data: { interactionId: interaction.id } };
+}
+
+/**
+ * Envio manual barrado por bloqueio de contato ou descadastro: pausa a inscrição SEM data de retomada (sairia da fila e
+ * não seria reativada sozinha) e deixa o motivo na linha do tempo do lead. Falha aqui só é registrada em log: nada foi
+ * enviado nem gravado de qualquer forma.
+ */
+async function pauseEnrollmentForBlock(args: {
+  enrollmentId: string;
+  cadenceId: string;
+  leadId: string;
+  orgId: string;
+  userId: string;
+  reason: string;
+}): Promise<void> {
+  try {
+    const service = createServiceRoleClient();
+    const { error } = (await from(service, 'cadence_enrollments')
+      .update({ status: 'paused', scheduled_start_at: null } as Record<string, unknown>)
+      .eq('id', args.enrollmentId)
+      .eq('lead_id', args.leadId)
+      .eq('cadence_id', args.cadenceId)
+      .eq('org_id', args.orgId)
+      .eq('status', 'active')) as { error: { message: string } | null };
+    if (error) {
+      console.error(`[execute-activity] enrollment=${args.enrollmentId} pausa por bloqueio falhou:`, error.message);
+      return;
+    }
+    await logLeadEvent(service, {
+      orgId: args.orgId,
+      leadId: args.leadId,
+      userId: args.userId,
+      event: 'cadence_paused',
+      message: 'Cadência pausada — envio manual bloqueado (contato bloqueado ou e-mail descadastrado)',
+      metadata: { reason: args.reason, cadence_id: args.cadenceId, enrollment_id: args.enrollmentId, manual: true },
+    });
+  } catch (err) {
+    console.error('[execute-activity] pausa por bloqueio:', err instanceof Error ? err.message : err);
+  }
 }
 
 interface AdvanceArgs {

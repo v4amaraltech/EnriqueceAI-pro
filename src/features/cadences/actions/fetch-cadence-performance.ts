@@ -3,6 +3,7 @@
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
+import { SYSTEM_CHANNEL } from '@/lib/utils/real-send';
 import { safeRate } from '@/features/statistics/types/shared';
 
 import type { CadencePerformanceData, PerformancePeriod } from '../cadences.contract';
@@ -75,7 +76,8 @@ export async function fetchCadencePerformance(
   let interactionQuery = from(supabase, 'interactions')
     .select('step_id, type, lead_id')
     .eq('cadence_id', cadenceId)
-    .in('type', ['sent', 'opened', 'replied', 'bounced', 'meeting_scheduled']);
+    .in('type', ['sent', 'opened', 'replied', 'bounced', 'meeting_scheduled'])
+    .neq('channel', SYSTEM_CHANNEL);
 
   if (periodStart) {
     interactionQuery = interactionQuery.gte('created_at', periodStart);

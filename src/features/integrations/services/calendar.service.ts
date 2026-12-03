@@ -59,6 +59,11 @@ export interface CreateEventInput {
   eventId?: string;
   /** BDR-4: propriedades privadas (ex.: meeting_request_id) para conferir pertencimento. */
   extendedProperties?: Record<string, string>;
+  /**
+   * Quem o Google avisa por e-mail ao criar/alterar. Padrão `'all'` (reunião: o lead convidado recebe o convite).
+   * `'none'` para eventos só do SDR (retorno agendado): nunca avisa ninguém.
+   */
+  sendUpdates?: 'all' | 'none';
 }
 
 /** BDR-4: o Google já tem um evento com este id — quem chamou precisa conferir se é o mesmo. */
@@ -293,7 +298,8 @@ export async function createCalendarEvent(
   if (input.eventId) event.id = input.eventId;
   if (input.extendedProperties) event.extendedProperties = { private: input.extendedProperties };
 
-  const params = input.generateMeetLink ? '?conferenceDataVersion=1&sendUpdates=all' : '?sendUpdates=all';
+  const sendUpdates = input.sendUpdates ?? 'all';
+  const params = input.generateMeetLink ? `?conferenceDataVersion=1&sendUpdates=${sendUpdates}` : `?sendUpdates=${sendUpdates}`;
 
   const response = await fetch(
     `${GCAL_API}/calendars/primary/events${params}`,
@@ -326,14 +332,22 @@ export async function createCalendarEvent(
   };
 }
 
+export interface DeleteEventOptions {
+  /** Padrão `'all'` (reunião). `'none'` para evento sem convidados (retorno agendado). */
+  sendUpdates?: 'all' | 'none';
+  /** `true`: 404 (evento que não existe mais) conta como sucesso. Padrão `false`: 404 continua sendo erro, como antes. */
+  notFoundOk?: boolean;
+}
+
 export async function deleteCalendarEvent(
   connection: CalendarConnectionTokens,
   eventId: string,
+  options: DeleteEventOptions = {},
 ): Promise<void> {
   const accessToken = await ensureValidToken(connection);
 
   const response = await fetch(
-    `${GCAL_API}/calendars/primary/events/${encodeURIComponent(eventId)}?sendUpdates=all`,
+    `${GCAL_API}/calendars/primary/events/${encodeURIComponent(eventId)}?sendUpdates=${options.sendUpdates ?? 'all'}`,
     {
       method: 'DELETE',
       signal: AbortSignal.timeout(10_000),
@@ -341,8 +355,8 @@ export async function deleteCalendarEvent(
     },
   );
 
-  // 204 = success, 410 = already deleted (treat as success)
-  if (!response.ok && response.status !== 410) {
+  // 204 = success, 410 = already deleted (treat as success); 404 só quando o chamador pede (`notFoundOk`)
+  if (!response.ok && response.status !== 410 && !(options.notFoundOk && response.status === 404)) {
     const errorText = await response.text();
     throw new Error(`Erro ao excluir evento: ${errorText}`);
   }
@@ -368,7 +382,7 @@ export async function updateCalendarEvent(
 
   // For updates, don't send conferenceData.createRequest — it causes 400 if a Meet link already exists.
   // The existing conference is preserved automatically by Google Calendar on PATCH.
-  const params = '?sendUpdates=all';
+  const params = `?sendUpdates=${input.sendUpdates ?? 'all'}`;
 
   const response = await fetch(
     `${GCAL_API}/calendars/primary/events/${encodeURIComponent(eventId)}${params}`,

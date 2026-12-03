@@ -51,9 +51,9 @@ async function leadIdsByPhone(db: SupabaseClient, orgId: string, phone: string):
 const PAGE = 1000;
 const CHUNK = 100;
 
-type Hold = { lead_id: string; tipo: string };
+export type Hold = { lead_id: string; tipo: string };
 
-async function loadBlockingHolds(db: SupabaseClient, orgId: string): Promise<Hold[]> {
+export async function loadBlockingHolds(db: SupabaseClient, orgId: string): Promise<Hold[]> {
   const holds: Hold[] = [];
   for (let start = 0; ; start += PAGE) {
     const page = rowsOrThrow(

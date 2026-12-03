@@ -1,4 +1,5 @@
 import { safeRate } from '@/lib/utils/format';
+import { isRealSend } from '@/lib/utils/real-send';
 
 import type {
   CadenceMetrics,
@@ -25,7 +26,7 @@ export function calculateCadenceMetrics(
       (e) => e.cadence_id === cadence.id,
     );
 
-    const sent = cadenceInteractions.filter((i) => i.type === 'sent').length;
+    const sent = cadenceInteractions.filter(isRealSend).length;
     const opened = cadenceInteractions.filter((i) => i.type === 'opened').length;
     const replied = cadenceInteractions.filter((i) => i.type === 'replied').length;
     const bounced = cadenceInteractions.filter((i) => i.type === 'bounced').length;
@@ -48,7 +49,7 @@ export function calculateCadenceMetrics(
     // emailed), matching the cadence list (#99). Opens repeat for the same lead,
     // so event-based rates distort; the count columns above stay raw volume.
     const sentLeads = new Set(
-      cadenceInteractions.filter((i) => i.type === 'sent').map((i) => i.lead_id),
+      cadenceInteractions.filter(isRealSend).map((i) => i.lead_id),
     ).size;
     const openedLeads = new Set(
       cadenceInteractions.filter((i) => i.type === 'opened').map((i) => i.lead_id),
@@ -93,7 +94,7 @@ export function calculateSdrMetrics(
       (i) => sdrLeadIds.has(i.lead_id),
     );
 
-    const messagesSent = sdrInteractions.filter((i) => i.type === 'sent').length;
+    const messagesSent = sdrInteractions.filter(isRealSend).length;
     const replies = sdrInteractions.filter((i) => i.type === 'replied').length;
     const meetings = sdrInteractions.filter(
       (i) => i.type === 'meeting_scheduled',
@@ -128,7 +129,7 @@ export function calculateOverallMetrics(
   const totalLeads = workedLeadIds.size;
 
   const contactedLeads = new Set(
-    interactions.filter((i) => i.type === 'sent').map((i) => i.lead_id),
+    interactions.filter(isRealSend).map((i) => i.lead_id),
   );
   const repliedLeads = new Set(
     interactions.filter((i) => i.type === 'replied').map((i) => i.lead_id),
