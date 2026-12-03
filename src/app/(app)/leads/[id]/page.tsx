@@ -11,6 +11,7 @@ import { fetchLeadEnrollment } from '@/features/leads/actions/fetch-lead-enrollm
 import { getJobTitleOptions } from '@/features/leads/actions/get-job-title-options';
 import { getLeadSourceOptions } from '@/features/leads/actions/get-lead-source-options';
 import { LeadDetailLayout } from '@/features/leads/components/LeadDetailLayout';
+import { fetchCallOptOutHold } from '@/features/leads/services/call-opt-out-hold';
 import { listVisibleCustomFields } from '@/features/settings-prospecting/actions/custom-fields-crud';
 import { listStandardFieldSettingsForMember } from '@/features/settings-prospecting/actions/standard-field-settings';
 
@@ -29,7 +30,7 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
   const auth = await getAuthOrgIdResult();
   const channelChatEnabled = auth.success ? await isLeadChannelChatEnabled(auth.data.orgId) : false;
 
-  const [leadResult, timelineResult, enrollmentResult, customFieldsResult, leadSourceOptions, jobTitleOptions, stdFieldsResult, managerFlag] = await Promise.all([
+  const [leadResult, timelineResult, enrollmentResult, customFieldsResult, leadSourceOptions, jobTitleOptions, stdFieldsResult, managerFlag, callOptOutHold] = await Promise.all([
     fetchLead(id),
     fetchLeadTimeline(id),
     fetchLeadEnrollment(id),
@@ -38,6 +39,7 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
     getJobTitleOptions(),
     listStandardFieldSettingsForMember(),
     isManager(),
+    fetchCallOptOutHold(id),
   ]);
 
   if (!leadResult.success) {
@@ -63,6 +65,7 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
       isManager={managerFlag}
       channelChatEnabled={channelChatEnabled}
       senderName={senderName}
+      callOptOutHold={callOptOutHold}
     />
   );
 }

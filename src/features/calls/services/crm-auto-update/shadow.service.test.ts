@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { applyMergeCallsMetadataRpc, type MergeCallsMetadataArgs } from '@tests/mocks/merge-calls-metadata';
 
+import { applySpokenOptOut } from '@/features/contact-holds/services/spoken-opt-out.service';
+
 import { legacyAiOutcomeApplied, readCrmAutoUpdateMarker, runCrmAutoUpdate } from './shadow.service';
+
+vi.mock('@/features/contact-holds/services/spoken-opt-out.service', () => ({ applySpokenOptOut: vi.fn(async () => 'off') }));
 
 type Row = Record<string, unknown>;
 
@@ -503,5 +507,42 @@ describe('legacyAiOutcomeApplied', () => {
       false,
     );
     expect(legacyAiOutcomeApplied({ ai_outcome: { status: 'pending' } })).toBe(false);
+  });
+});
+
+describe('pedido de saída falado', () => {
+  const asked = () => {
+    const tables = seed();
+    tables.call_transcripts_v2 = [{ id: 't-1', text: 'Por favor, me tira da sua lista.' }];
+    return tables;
+  };
+
+  it('chama o bloqueio uma vez, mesmo repetindo o processamento', async () => {
+    vi.mocked(applySpokenOptOut).mockClear();
+    const fake = fakeDb(asked());
+    expect(await runCrmAutoUpdate(fake.db, 'call-1')).toBe('logged');
+    expect(await runCrmAutoUpdate(fake.db, 'call-1')).toBe('already_logged');
+    expect(applySpokenOptOut).toHaveBeenCalledTimes(1);
+    expect(applySpokenOptOut).toHaveBeenCalledWith(expect.anything(), {
+      orgId: ORG, leadId: 'lead-1', callId: 'call-1', channels: ['list'],
+      transcript: 'Por favor, me tira da sua lista.', outcome: 'meeting_booked', nextStep: 'meeting', disposition: null,
+    });
+  });
+
+  it('sem pedido ou sem lead: não chama', async () => {
+    vi.mocked(applySpokenOptOut).mockClear();
+    await runCrmAutoUpdate(fakeDb(seed()).db, 'call-1');
+    const tables = asked();
+    await runCrmAutoUpdate(fakeDb({ ...tables, calls: [{ ...tables.calls[0]!, lead_id: null }] }).db, 'call-1');
+    expect(applySpokenOptOut).not.toHaveBeenCalled();
+  });
+
+  it('falha no bloqueio não impede o registro', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(applySpokenOptOut).mockRejectedValueOnce(new Error('x'));
+    const fake = fakeDb(asked());
+    expect(await runCrmAutoUpdate(fake.db, 'call-1')).toBe('logged');
+    expect(fake.tables.crm_auto_update_shadow_log).toHaveLength(1);
+    error.mockRestore();
   });
 });
