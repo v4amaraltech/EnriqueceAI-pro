@@ -9,6 +9,8 @@ import { MAX_CSV_SIZE } from '@/lib/constants/limits';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { from } from '@/lib/supabase/from';
+import { applyFitScores } from '../services/apply-fit-score.service';
+import { loadListFieldMapping } from '../services/list-fields.service';
 import { countOrgLeads } from '../services/org-lead-count';
 import {
   IMPORT_BLOCKS_FAILED_MESSAGE,
@@ -51,6 +53,8 @@ export interface ImportLeadsResult {
   ignoredByReason: Partial<Record<ImportIgnoreReason, number>>;
   /** As linhas ignoradas (nº da linha, CNPJ do próprio arquivo e o motivo): nada além do que veio no arquivo. */
   ignored: LeadImportErrorRow[];
+  /** Avisos do arquivo inteiro (ex.: coluna sem campo personalizado correspondente). */
+  notices?: string[];
 }
 
 /** Status que tiram o lead do funil: a importação NÃO os reativa. */
@@ -148,6 +152,8 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
   }
   const blockData: ImportBlockData = blockLoad.data;
 
+  const listFields = await loadListFieldMapping(dupClient, orgId, parsed.listColumns ?? [], parsed.rows);
+
   // Create import record
   const { data: importRecord, error: importError } = (await from(supabase, 'lead_imports')
     .insert({
@@ -239,8 +245,10 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
     // Same rule for canal, but only the default fallback is named explicitly
     // — normalizeOriginFields will move sub-origens (Reativação, Apollo, etc.)
     // to canal automatically when they appear in the source slot.
-    const resolvedSource = leadSource ?? row.lead_source ?? DEFAULT_SOURCE;
-    const resolvedCanal = operatorPickedSource || row.lead_source ? null : DEFAULT_CANAL;
+    // "Fonte da lista" só deixa de ser a origem quando o campo personalizado a recebe.
+    const csvSource = row.source_from_list && listFields.storesSource(row) ? row.source_from_list.other : row.lead_source;
+    const resolvedSource = leadSource ?? csvSource ?? DEFAULT_SOURCE;
+    const resolvedCanal = operatorPickedSource || csvSource ? null : DEFAULT_CANAL;
     const normalized = normalizeOriginFields(resolvedSource, resolvedCanal);
 
     // Enrichment status reflects whether the CSV brought the decisor (contact
@@ -282,6 +290,8 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
       created_by: userId,
       assigned_to: autoAssignTo,
       import_id: importId,
+      // Mesma chave em todas as linhas: o INSERT em lote exige objetos iguais.
+      ...(listFields.valuesFor && { custom_field_values: listFields.valuesFor(row) }),
     };
   };
 
@@ -564,6 +574,7 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
   };
 
   await importRowsInChunks(parsed.rows);
+  await applyFitScores(dupClient, orgId, importedLeadIds);
 
   // Record parse validation errors
   for (const error of parsed.errors) {
@@ -632,6 +643,7 @@ export async function importLeads(formData: FormData): Promise<ActionResult<Impo
       ignoredCount,
       ignoredByReason,
       ignored: ignoredRows,
+      ...(listFields.notices.length > 0 && { notices: listFields.notices }),
     },
   };
   } catch (err) {

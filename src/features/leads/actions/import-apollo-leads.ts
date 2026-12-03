@@ -18,6 +18,7 @@ import {
 import { remainingSlots } from '@/lib/utils/plan-limits';
 
 import { enrichPerson, apolloPhoneTipo, type ApolloPersonFull } from '../services/apollo.service';
+import { applyFitScores } from '../services/apply-fit-score.service';
 import { logLeadEventBulk } from './log-lead-event';
 import { getApolloApiKey, buildApolloWebhookUrl } from '../services/apollo-key.service';
 
@@ -309,6 +310,8 @@ export async function importApolloLeads(
       }
     }
   }
+
+  await applyFitScores(createServiceRoleClient(), orgId, apolloImportedIds);
 
   // Log import event for Apollo leads
   if (apolloImportedIds.length > 0) {

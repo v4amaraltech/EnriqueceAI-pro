@@ -409,3 +409,24 @@ describe('csv-parser', () => {
     });
   });
 });
+
+describe('colunas da lista', () => {
+  it('reconhece pelo nome (sem ligar para acento, caixa ou "_")', () => {
+    const result = parseCsv('razao_social,FONTE DA LISTA,motivo_da_escolha,origem\nAlfa,Feira,Cresceu,Outbound');
+    expect(result.listColumns).toEqual(['list_reason', 'list_source']);
+    expect(result.rows[0]).toMatchObject({ list_source: 'Feira', list_reason: 'Cresceu', lead_source: 'Outbound' });
+    expect(result.rows[0]).not.toHaveProperty('source_from_list');
+  });
+
+  it('a leitura da origem não muda; quando ela vem da "Fonte da lista", guarda a que valeria sem a coluna', () => {
+    expect(parseCsv('razao_social,Fonte da lista\nAlfa,Feira').rows[0]).toMatchObject({ lead_source: 'Feira', list_source: 'Feira', source_from_list: { other: undefined } });
+    expect(parseCsv('razao_social,Fonte da lista,origem do lead\nAlfa,Feira,Blackbox').rows[0]).toMatchObject({ lead_source: 'Feira', source_from_list: { other: 'Blackbox' } });
+  });
+
+  it('corta texto muito longo; sem as colunas, nada muda', () => {
+    expect(parseCsv(`razao_social,Motivo da escolha\nAlfa,${'x'.repeat(900)}`).rows[0]?.list_reason).toHaveLength(500);
+    const plain = parseCsv('razao_social,fonte\nAlfa,Feira');
+    expect(plain.listColumns).toBeUndefined();
+    expect(plain.rows[0]?.lead_source).toBe('Feira');
+  });
+});

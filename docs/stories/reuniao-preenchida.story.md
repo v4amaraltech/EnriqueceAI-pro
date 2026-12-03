@@ -25,7 +25,7 @@ Ao abrir "Agendar reunião" depois de uma conversa, o SDR já vê o dia, a hora 
 ## Limites
 - Qualidade da extração com a IA real não foi medida (e-mail soletrado é o caso mais frágil).
 - Se a transcrição não chegar em 30 s, o diálogo segue vazio; reabrir tenta de novo.
-- Revisão (Sentinela), BAIXO-4 e BAIXO-5: registrados como pendência; o texto dos itens não veio no pedido de correção e precisa ser colado aqui.
+- Revisão (Sentinela), BAIXO-4 e BAIXO-5: aceitos como limites (ver "Limites aceitos" no fim).
 
 ## Medição
 ```sql

@@ -25,6 +25,7 @@ import { leadCardFromActivity } from '../utils/lead-card';
 import { CallLeadCard } from './CallLeadCard';
 import { CallMeetingConfirmDialog, CallMeetingWeekDialog, type MeetingChoice, type SchedulingPreview } from './CallMeetingDialogs';
 import { CallHistoryList } from './CallHistoryList';
+import { LeadCardInsights } from './LeadCardInsights';
 import { useLeadHistory } from './use-lead-history';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -68,6 +69,8 @@ interface CallSidePanelProps {
   cardNow?: Date;
   /** "Agendar reunião" preenchido pela ligação. Só o Cockpit passa (a tela de Atividades fica como está). */
   meetingPrefill?: boolean;
+  /** Mostra Tier, faturamento, gaps e oportunidades. Só o Cockpit passa (a tela de Atividades fica como está). */
+  showInsights?: boolean;
 }
 
 export function CallSidePanel({
@@ -87,6 +90,7 @@ export function CallSidePanel({
   leadCardEnabled = false,
   cardNow,
   meetingPrefill = false,
+  showInsights = false,
 }: CallSidePanelProps) {
   const lead = activity.lead;
   const company = lead.nome_fantasia ?? lead.razao_social ?? lead.cnpj;
@@ -202,6 +206,8 @@ export function CallSidePanel({
               ))}
             </dl>
           )}
+
+          {showInsights && !previewOnly && <LeadCardInsights leadId={lead.id} />}
 
           {script && (
             <section>

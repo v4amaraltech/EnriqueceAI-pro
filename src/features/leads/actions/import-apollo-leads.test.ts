@@ -51,6 +51,8 @@ vi.mock('@/lib/supabase/server', () => ({ createServerSupabaseClient: vi.fn(asyn
 vi.mock('@/lib/supabase/service', () => ({ createServiceRoleClient: vi.fn(() => client) }));
 vi.mock('@/lib/auth/require-auth-with-member', () => ({ requireAuthWithMember: vi.fn(async () => ({ userId: 'user-1', orgId: 'org-1', role: 'manager' })) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+const applyFit = vi.hoisted(() => vi.fn());
+vi.mock('../services/apply-fit-score.service', () => ({ applyFitScores: applyFit }));
 vi.mock('./log-lead-event', () => ({ logLeadEventBulk: vi.fn() }));
 vi.mock('../services/org-lead-count', () => ({ countOrgLeads: vi.fn(async () => 0) }));
 vi.mock('../services/apollo-key.service', () => ({ getApolloApiKey: vi.fn(async () => 'chave'), buildApolloWebhookUrl: vi.fn(() => null) }));
@@ -83,6 +85,7 @@ describe('importApolloLeads — mesma regra de bloqueio da importação CSV', ()
     const r = await importApolloLeads([person('p-ok')]);
     expect(r).toEqual({ success: true, data: { imported: 1, duplicates: 0, errors: 0, errorSamples: [] } });
     expect(state.inserted).toHaveLength(1);
+    expect(applyFit).toHaveBeenLastCalledWith(expect.anything(), 'org-1', [expect.any(String)]);
   });
 
   it('bloqueio de contato (lead bloqueado com o mesmo e-mail), descadastro e blacklist: ignorados e contados por motivo; os demais entram', async () => {

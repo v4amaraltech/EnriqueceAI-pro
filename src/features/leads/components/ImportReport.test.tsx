@@ -41,3 +41,12 @@ describe('ImportReport — ignorados', () => {
     expect(screen.getByText(/Ignorados:/).textContent).toContain('2');
   });
 });
+
+describe('ImportReport — avisos do arquivo', () => {
+  it('mostra o aviso de coluna não gravada; sem aviso, nada', () => {
+    const { rerender } = render(<ImportReport result={base} />);
+    expect(screen.queryByTestId('import-notices')).toBeNull();
+    rerender(<ImportReport result={{ ...base, notices: ['A coluna "Fonte da lista" não foi gravada.'] }} />);
+    expect(screen.getByTestId('import-notices').textContent).toContain('Fonte da lista');
+  });
+});
