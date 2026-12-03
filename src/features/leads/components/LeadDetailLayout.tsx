@@ -33,6 +33,9 @@ import type { CustomFieldRow } from '@/features/settings-prospecting/types/custo
 import type { StandardFieldSettingRow } from '@/features/settings-prospecting/actions/standard-field-settings';
 import type { CrmProvider } from '@/features/integrations/types/crm';
 
+import type { CallOptOutHold } from '@/features/contact-holds/utils/spoken-opt-out';
+
+import { ContactHoldBanner } from './ContactHoldBanner';
 import { CurrencyInput } from './CurrencyInput';
 import type { LeadSourceOption } from '../actions/get-lead-source-options';
 import { updateLead } from '../actions/update-lead';
@@ -111,9 +114,11 @@ interface LeadDetailLayoutProps {
   isManager?: boolean;
   channelChatEnabled?: boolean;
   senderName?: string;
+  /** Bloqueio vindo de pedido de saída falado numa ligação. */
+  callOptOutHold?: CallOptOutHold | null;
 }
 
-export function LeadDetailLayout({ lead, timeline, enrollmentData, customFieldDefs, leadSourceOptions, jobTitleOptions, standardFieldSettings, isManager = false, channelChatEnabled = false, senderName }: LeadDetailLayoutProps) {
+export function LeadDetailLayout({ lead, timeline, enrollmentData, customFieldDefs, leadSourceOptions, jobTitleOptions, standardFieldSettings, isManager = false, channelChatEnabled = false, senderName, callOptOutHold }: LeadDetailLayoutProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -655,6 +660,8 @@ export function LeadDetailLayout({ lead, timeline, enrollmentData, customFieldDe
         isEnriching={isEnriching}
         isCalling={isCalling}
       />
+
+      {callOptOutHold && <ContactHoldBanner hold={callOptOutHold} isManager={isManager} />}
 
       <LeadWhatsAppCallDialog
         lead={lead}
