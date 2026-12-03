@@ -25,6 +25,25 @@ describe('LeadCardInsights', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBeUndefined();
   });
 
+  it.each([
+    ['número é reais', 500000, 'R$ 500.000,00'],
+    ['texto sem ponto é centavos', '15000000', 'R$ 150.000,00'],
+    ['texto com ponto é reais', '1094.4', 'R$ 1.094,40'],
+  ])('moeda: %s', async (_name, amount, shown) => {
+    fetchMock.mockResolvedValue(reply([{ id: 'faturamento', label: 'Faturamento (último mês)', value: String(amount), amount }]));
+    render(<LeadCardInsights leadId={A} />);
+
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+  });
+
+  it('valor não formatável aparece como veio, sem R$', async () => {
+    fetchMock.mockResolvedValue(reply([{ id: 'faturamento', label: 'Faturamento (último mês)', value: 'uns 50 mil' }]));
+    render(<LeadCardInsights leadId={A} />);
+
+    expect(await screen.findByText('uns 50 mil')).toBeInTheDocument();
+    expect(screen.getByTestId('lead-insight-faturamento').textContent).not.toContain('R$');
+  });
+
   it('texto longo começa recolhido', async () => {
     const value = `${'palavra '.repeat(40)}FIM`;
     fetchMock.mockResolvedValue(reply([{ id: 'gaps', label: 'Gaps da ligação', value }]));

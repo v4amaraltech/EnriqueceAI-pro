@@ -28,6 +28,18 @@ describe('pickLeadInsights', () => {
     expect(pickLeadInsights(FIELDS, null)).toEqual([]);
   });
 
+  it('campo de moeda leva o valor como veio; os outros tipos, não', () => {
+    const fields = [{ id: 'f', field_name: 'Faturamento do último mês', field_type: 'currency' }];
+
+    expect(pickLeadInsights(fields, { f: 150000 })[0]?.amount).toBe(150000);
+    expect(pickLeadInsights(fields, { f: '15000000' })[0]?.amount).toBe('15000000');
+    expect(pickLeadInsights(fields, { f: '1094.4' })[0]?.amount).toBe('1094.4');
+    expect(pickLeadInsights(fields, { f: '150.000,00' })[0]).not.toHaveProperty('amount');
+    expect(pickLeadInsights(fields, { f: 'uns 50 mil' })[0]).not.toHaveProperty('amount');
+    expect(pickLeadInsights(fields, { f: '  ' })).toEqual([]);
+    expect(pickLeadInsights([{ ...fields[0]!, field_type: 'number' }], { f: 150000 })[0]).not.toHaveProperty('amount');
+  });
+
   it('campos repetidos com o mesmo nome: usa o primeiro preenchido', () => {
     const got = pickLeadInsights([{ id: 'a', field_name: 'Tier' }, { id: 'b', field_name: 'tier' }], { b: 'Tier C' });
 

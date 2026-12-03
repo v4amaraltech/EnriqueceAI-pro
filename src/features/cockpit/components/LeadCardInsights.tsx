@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { isUuid } from '@/lib/utils/uuid';
 
+import { formatBRL } from '@/features/leads/components/CurrencyInput';
+
 import type { LeadInsight } from '../utils/lead-card-insights';
 
 /** Acima disto o texto começa recolhido. */
@@ -52,7 +54,9 @@ export function LeadCardInsights({ leadId }: { leadId: string }) {
         <div key={item.id} data-testid={`lead-insight-${item.id}`}>
           <dt className="text-muted-foreground font-medium">{item.label}</dt>
           <dd className="break-words whitespace-pre-wrap">
-            {isLong(item.value) ? (
+            {item.amount !== undefined ? (
+              `R$ ${formatBRL(item.amount)}`
+            ) : isLong(item.value) ? (
               <details key={leadId} className="group">
                 <summary className="cursor-pointer">
                   <span className="group-open:hidden">{item.value.split('\n').slice(0, 3).join('\n').slice(0, LONG_TEXT).trimEnd()}… </span>
