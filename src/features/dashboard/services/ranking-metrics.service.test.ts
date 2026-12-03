@@ -104,6 +104,39 @@ describe('fetchLeadsFinishedRanking', () => {
     expect(u1?.secondaryValue).toBe(1); // active = prospecting
   });
 
+  it('ignora Recovery e e-mail automático', async () => {
+    const sdrsChain = createChainMock({ data: [{ user_id: 'u1' }] });
+    const cadencesChain = createChainMock({
+      data: [
+        { id: 'c-sdr', name: 'Inbound 2.0', type: 'standard' },
+        { id: 'c-auto', name: 'Inbound — E-mail (auto)', type: 'auto_email' },
+        { id: 'c-rec', name: 'Recovery', type: 'standard' },
+      ],
+    });
+    const enrollmentChain = createChainMock({
+      data: [
+        { lead_id: 'l1', enrolled_by: 'u1', status: 'completed', cadence_id: 'c-sdr' },
+        { lead_id: 'l1', enrolled_by: 'u1', status: 'completed', cadence_id: 'c-auto' },
+        { lead_id: 'l2', enrolled_by: 'u1', status: 'completed', cadence_id: 'c-rec' },
+        { lead_id: 'l3', enrolled_by: 'u1', status: 'active', cadence_id: 'c-rec' },
+      ],
+    });
+    const leadsChain = createChainMock({ data: [{ id: 'l1', assigned_to: 'u1' }] });
+
+    const supabase = createMockSupabase((table) => {
+      if (table === 'organization_members') return sdrsChain;
+      if (table === 'cadences') return cadencesChain;
+      if (table === 'cadence_enrollments') return enrollmentChain;
+      if (table === 'leads') return leadsChain;
+      return createChainMock({ data: null });
+    });
+
+    const result = await fetchLeadsFinishedRanking(supabase as never, ORG, baseFilters);
+
+    expect(result.total).toBe(1);
+    expect(result.sdrBreakdown[0]?.secondaryValue).toBe(0);
+  });
+
   it('should sort breakdown by value descending', async () => {
     const sdrsChain = createChainMock({ data: [{ user_id: 'u1' }, { user_id: 'u2' }] });
     const enrollmentChain = createChainMock({

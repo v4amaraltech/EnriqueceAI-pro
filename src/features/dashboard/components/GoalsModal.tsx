@@ -203,7 +203,7 @@ export function GoalsModal({ open, onOpenChange, month }: GoalsModalProps) {
                 <div>
                   <p className="font-semibold text-[var(--foreground)]">Meta de Leads Finalizados</p>
                   <p className="mt-1 text-sm text-[var(--foreground)] opacity-70">
-                    Total de leads finalizados (prospectados) pela equipe no mês
+                    Leads que entraram na cadência do SDR no mês e chegaram ao fim dela (todos os passos feitos ou o lead respondeu). Não conta Recovery nem e-mail automático
                   </p>
                 </div>
                 <div className="relative w-24 shrink-0">
@@ -226,7 +226,7 @@ export function GoalsModal({ open, onOpenChange, month }: GoalsModalProps) {
                 <div>
                   <p className="font-semibold text-[var(--foreground)]">Meta de Leads Abertos</p>
                   <p className="mt-1 text-sm text-[var(--foreground)] opacity-70">
-                    Total de leads que o time vai abrir no mês (primeiro contato humano por email, WhatsApp, telefone, LinkedIn ou pesquisa)
+                    Leads novos que recebem o primeiro contato humano no mês (e-mail, WhatsApp, ligação, LinkedIn ou pesquisa)
                   </p>
                 </div>
                 <div className="relative w-24 shrink-0">
