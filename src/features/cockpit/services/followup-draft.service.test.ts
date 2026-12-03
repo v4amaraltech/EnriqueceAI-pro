@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
 const GOOD = { whatsapp: 'Olá, segue o combinado.', email: { subject: 'Nosso papo', body: 'Olá, segue o material.' }, missing: [] };
 const fetchMock = vi.fn();
 const reply = (content: string = JSON.stringify(GOOD)) =>
-  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ content: [{ type: 'text', text: content }], usage: { input_tokens: 100, output_tokens: 40 } }) });
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 40 } }) });
 const prompt = () => (JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body)) as { messages: Array<{ content: string }> }).messages[0]?.content ?? '';
 
 interface Setup {
@@ -109,7 +109,7 @@ describe('follow-up da ligação', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal('fetch', fetchMock);
-    vi.stubEnv('ANTHROPIC_API_KEY', 'chave-de-teste');
+    vi.stubEnv('OPENROUTER_API_KEY', 'chave-de-teste');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     allow();
     reply();
@@ -288,7 +288,7 @@ describe('follow-up da ligação', () => {
   });
 
   it.each([
-    ['com rascunho novo', () => ({ ok: true, json: async () => ({ content: [{ type: 'text', text: JSON.stringify(GOOD) }] }) })],
+    ['com rascunho novo', () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(GOOD) } }] }) })],
     ['com falha da IA', () => ({ ok: false, status: 500, text: async () => '' })],
   ])('cópia marcada enquanto a IA escrevia não se perde (%s)', async (_name, response) => {
     const { deps, record } = setup();
@@ -441,7 +441,7 @@ describe('follow-up da ligação', () => {
     const { deps, options } = setup();
     fetchMock.mockImplementation(async () => {
       options.fails = true;
-      return { ok: true, json: async () => ({ content: [{ type: 'text', text: JSON.stringify(GOOD) }] }) };
+      return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(GOOD) } }] }) };
     });
 
     expect(await writeFollowupDraft(deps, CALL, false)).toEqual({ status: 'error', message: FOLLOWUP_MESSAGES.saveFailed });
