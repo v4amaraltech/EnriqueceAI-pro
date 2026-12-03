@@ -31,9 +31,14 @@ const CPF = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g;
 /** 8 dígitos ou mais, com os separadores usuais de telefone. */
 const PHONE = /\+?(?:\(?\d\)?[ .-]{0,2}){7,}\d/g;
 
+/** Mascara telefone, CPF e CNPJ (mantém e-mail). */
+export function maskNumbers(text: string): string {
+  return text.replace(CNPJ, '[documento]').replace(CPF, '[documento]').replace(PHONE, '[número]');
+}
+
 /** Mascara dados pessoais escritos em texto livre (resumo, notas, transcrição). */
 export function maskPersonalData(text: string): string {
-  return text.replace(EMAIL, '[e-mail]').replace(CNPJ, '[documento]').replace(CPF, '[documento]').replace(PHONE, '[número]');
+  return maskNumbers(text.replace(EMAIL, '[e-mail]'));
 }
 
 function clean(text: string | null): string | null {
