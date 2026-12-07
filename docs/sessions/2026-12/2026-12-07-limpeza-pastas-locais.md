@@ -18,18 +18,30 @@ O pedido foi limpar as cópias locais do projeto, que estavam ocupando muito esp
 - `../EnriqueceAI_main`: só tinha pastas vazias dentro de `supabase/`. Era de 03/12.
 - As 4 pastas da seção 2, depois que os PRs entraram no ar.
 
-**Ficou:** só a pasta principal do projeto e **21 ramos locais sem pasta**. Todos têm trabalho que nunca foi mesclado, por isso não foram tocados:
-- **Ramos mesclados que receberam commits depois:**
-  - `feat/cockpit-motor-automatico-2` (24 commits)
-  - `fix/email-stats-medicao`
-  - `fix/kommo-orphans-leadids`
-- **Ramos com PR fechado sem mesclar:**
-  - `feat/bdr-2-numero-invalido-encerra`
-  - `feat/bdr-celular-principal`
-  - `feat/ana-email-reply-webhook`
-- **Ramos sem PR (wip locais e alguns `claude/*`):** por exemplo, `feat/cockpit-fila-previa`, `feat/cockpit-tela-discador-pecas` e `feat/bdr-telefone-pre-passo`.
+**Ficou:** só a pasta principal e **3 ramos locais guardados de propósito**, que existem só no computador:
+- `feat/cockpit-fila-previa`: prévia da fila do discador. Conflita com o motor atual.
+- `feat/cockpit-tela-discador-pecas`: peças da tela nova do discador, sem desenho aprovado.
+- `feat/bdr-telefone-pre-passo`: telefone do Apollo para o BDR IA. Está parado porque não há cadência `bdr_ai` ativa.
 
-Para ver a lista: `git branch`.
+**Mais 17 ramos locais apagados em 07/12, a pedido do usuário.** Destes, 12 já tinham o conteúdo no `main`. Os outros 5 foram abandonados: os PRs #442, #443 e #484 foram fechados sem mesclar, um ramo era cópia de outro e um tinha só documentação de QA. `bdr-2-numero-invalido-encerra`, `bdr-celular-principal` e `ana-email-reply-webhook` continuam no GitHub. Para recuperar algum dos outros, use `git branch <nome> <commit>` com o commit da lista abaixo. Funciona enquanto o git ainda não tiver apagado os commits que ficaram soltos:
+
+- `claude/busy-antonelli-d472c3`: `4a98a0d431`
+- `claude/sharp-babbage-49481d`: `06ad19f734`
+- `claude/wizardly-meninsky-bac8ab`: `3f2a37c497`
+- `feat/bdr-email-primeiro-v3`: `9cea434181`
+- `feat/cockpit-carteira-funil`: `f7faadd99a`
+- `feat/cockpit-motor-automatico`: `058cb37870`
+- `feat/cockpit-veredito-conversou`: `412052a9a7`
+- `fix/bdr-telefone-invalido-pula-ligacao`: `d0f5fb666d`
+- `fix/email-stats-medicao`: `e57572a8cf`
+- `feat/cockpit-motor-automatico-2`: `b8c5d687b8`
+- `fix/calls-ia-nao-sobrescreve-retorno-do-sdr`: `f8905fd307`
+- `fix/kommo-orphans-leadids`: `7682ebb220`
+- `feat/bdr-2-numero-invalido-encerra`: `df591b4d83`
+- `feat/bdr-2-linha-muda-encerra`: `df591b4d83`
+- `feat/bdr-celular-principal`: `67914856d0`
+- `feat/ana-email-reply-webhook`: `9987494c6f`
+- `docs/webphone-power-dialer-qa-gates`: `39fcbd14b5`
 
 ## 2. Trabalho achado nas pastas e levado ao ar
 
@@ -68,4 +80,4 @@ Três pastas tinham trabalho que ainda não estava no `main`. Duas delas nem tin
   - o card "Leads Finalizados";
   - a lateral do Power Dialer sem "Snooze ativo";
   - o X no aviso do ramal.
-- **Os 21 ramos que sobraram:** decidir o destino de cada um quando der.
+- **Os 3 ramos guardados (seção 1):** decidir o destino quando der. Se quiser uma cópia de segurança, dá para enviá-los ao GitHub.
