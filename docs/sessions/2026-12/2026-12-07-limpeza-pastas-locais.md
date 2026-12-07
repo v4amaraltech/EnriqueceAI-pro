@@ -18,7 +18,7 @@ O pedido foi limpar as cópias locais do projeto, que estavam ocupando muito esp
 - `../EnriqueceAI_main`: só tinha pastas vazias dentro de `supabase/`. Era de 03/12.
 - As 4 pastas da seção 2, depois que os PRs entraram no ar.
 
-**Ficou:** só a pasta principal e **3 ramos locais guardados de propósito**, que existem só no computador:
+**Ficou:** só a pasta principal e **3 ramos locais guardados de propósito**. Eles foram enviados ao GitHub em 07/12 como cópia de segurança, sem PR:
 - `feat/cockpit-fila-previa`: prévia da fila do discador. Conflita com o motor atual.
 - `feat/cockpit-tela-discador-pecas`: peças da tela nova do discador, sem desenho aprovado.
 - `feat/bdr-telefone-pre-passo`: telefone do Apollo para o BDR IA. Está parado porque não há cadência `bdr_ai` ativa.
@@ -63,21 +63,43 @@ Três pastas tinham trabalho que ainda não estava no `main`. Duas delas nem tin
 - Typecheck e lint limpos nos dois. Sobrou um aviso de lint antigo em `PowerDialerTab.tsx`, arquivo que o #738 não altera.
 - O CI passou nos três, e os três foram mesclados a pedido do usuário.
 
-## 3. Para saber
+## 3. Arquivos soltos da pasta principal
+
+O `main` local foi atualizado até `3b82eed2` (avançou 22 commits, sem conflito). Depois, os 31 arquivos soltos foram arrumados, a pedido do usuário:
+
+- **Cartões do Cockpit como funil (trabalho de 20/11):** as mudanças em `cockpit-leads.service.ts`, `portfolio-period.ts` e no teste dele foram guardadas no ramo `feat/cockpit-cartoes-funil` (`da6cf051`), enviado ao GitHub sem PR.
+  - Com a mudança, o cartão de cada etapa conta quem **passou** por ela. Quem fez a reunião também entra em Reunião agendada, Conexão, Tentativa e Entrada.
+  - Os testes do Cockpit passaram: 1.519.
+  - Falta decidir se a regra de funil segue. Não há story para ela.
+- **Documentos:** foram para o [PR #740](https://github.com/v4amaraltech/EnriqueceAI-pro/pull/740):
+  - 5 handoffs de novembro
+  - o plano "SDR só conversa"
+  - 4 runbooks (duplicadas do Power Dialer e horários do pg_cron)
+  - a story `reply-intent-ai-next-step`
+  - o script que desfaz a mudança das cadências de 15/10
+  - o bloco do `next dev` no `AGENTS.md`
+- **Rascunhos apagados:**
+  - `src/app/docs/dev-preview-motor/page.tsx`, marcado no próprio arquivo como "TEMPORÁRIO"
+  - `supabase/scripts/SUPERADA_20260929_bdr_caixa_postal_2x_encerra_rascunho.sql`
+  - `docs/stories/api4com-embedded-webphone.story.local.md`, uma cópia antiga da story
+- **Descartados:** `next-env.d.ts` e `supabase/.temp/cli-latest`, que o `next dev` e o Supabase geram sozinhos.
+- **Ficaram de propósito:**
+  - as 3 migrations de segurança de 19/10 (`revoke_public_exec_definer_fns_oct19`, `default_privileges_functions_no_public` e `cerebro_reader_harden`). Ainda não foram aplicadas, e antes é preciso desligar o BYPASSRLS do `cerebro_reader` no painel do Supabase;
+  - `.claude/launch.json`;
+  - `.aios/handoffs/`.
+
+Antes dessa arrumação foi feita uma cópia dos 38 arquivos, do jeito que estavam, em `/private/tmp/claude-501/s/288402091604/scratchpad/backup-soltos-2026-12-07.tgz`. Essa pasta é temporária.
+
+## 4. Para saber
 
 - A pasta do Maestri `feattime-web-dev` foi apagada com `git worktree remove`, porque esta sessão não rodava dentro do Maestri. Se o andar ainda aparecer na barra lateral do Maestri, é só apagar por lá.
-- Continuam soltos na `main` local, sem commit e fora desta tarefa:
-  - `AGENTS.md`
-  - `next-env.d.ts`
-  - `cockpit-leads.service.ts`
-  - `portfolio-period.ts` e o teste dele
-  - `supabase/.temp/cli-latest`
 
-## 4. Falta
+## 5. Falta
 
 - **#737:** medir até ~14/12. As rodadas :23/:53 em `net._http_response` devem dar 200, e o job 49 em `cron.job_run_details` não deve ter timeout. Na resposta, `already_linked` deve ser a maioria e `errors` deve ficar em 0.
 - **#712 e #738:** ver na tela de produção:
   - o card "Leads Finalizados";
   - a lateral do Power Dialer sem "Snooze ativo";
   - o X no aviso do ramal.
-- **Os 3 ramos guardados (seção 1):** decidir o destino quando der. Se quiser uma cópia de segurança, dá para enviá-los ao GitHub.
+- **Os 3 ramos guardados (seção 1) e o `feat/cockpit-cartoes-funil` (seção 3):** decidir o destino quando der. Todos têm cópia no GitHub.
+- **As 3 migrations de segurança de 19/10:** decidir quando aplicar. Antes, desligar o BYPASSRLS do `cerebro_reader` no painel do Supabase.
