@@ -6,10 +6,12 @@ import { fetchLeads } from '@/features/leads/actions/fetch-leads';
 import { leadTemperature, leadTier, WARM_WINDOW_DAYS, type LeadStageKey, type LeadTemperature } from '../utils/lead-insights';
 import {
   applyPortfolio,
+  funnelCounts,
   isLeadStage,
   portfolioNeedsScan,
   portfolioRange,
   type PortfolioFilters,
+  type PortfolioItem,
   type StageDates,
 } from '../utils/portfolio-period';
 
@@ -103,9 +105,9 @@ async function fetchUnfiltered(input: {
   rpc: Rpc;
 }): Promise<{ success: true; data: CockpitLeadsData } | { success: false; error: string }> {
   const { orgId, userId, page, perPage, search, supabase, rpc } = input;
-  const [leadsResult, countsResult, tierFieldResult] = await Promise.all([
+  const [leadsResult, portfolio, tierFieldResult] = await Promise.all([
     fetchLeads({ assigned_to: userId, search: search || undefined, page, per_page: perPage, sort_by: 'updated_at', sort_dir: 'desc' }),
-    rpc('count_cockpit_lead_stages', { p_user_id: userId }),
+    loadPortfolioItems({ supabase, rpc, orgId, userId }),
     tierFieldId(supabase, orgId),
   ]);
 
@@ -113,10 +115,8 @@ async function fetchUnfiltered(input: {
   const leads = leadsResult.data.data;
   const ids = leads.map((l) => l.id);
 
-  if (countsResult.error) console.error('[cockpit] count_cockpit_lead_stages:', countsResult.error.message);
-  const stageCounts = countsResult.error
-    ? null
-    : Object.fromEntries(((countsResult.data ?? []) as Array<{ stage: LeadStageKey; total: number }>).map((r) => [r.stage, Number(r.total)]));
+  // Cartões = funil (quem passou pela etapa). Se a carteira não carregar, os cartões somem e a tabela segue.
+  const stageCounts = portfolio.success ? funnelCounts(portfolio.data, null) : null;
 
   const stagesResult = ids.length
     ? await rpc('cockpit_lead_stages', { p_user_id: userId, p_lead_ids: ids })
@@ -161,42 +161,13 @@ async function fetchFiltered(input: {
   rpc: Rpc;
 }): Promise<{ success: true; data: CockpitLeadsData } | { success: false; error: string }> {
   const { orgId, userId, page, perPage, search, filters, range, supabase, rpc } = input;
-  const [stagesResult, tierId, leads] = await Promise.all([
-    rpc('cockpit_lead_stages', { p_user_id: userId }),
+  const [items, tierId] = await Promise.all([
+    loadPortfolioItems({ supabase, rpc, orgId, userId }),
     tierFieldId(supabase, orgId),
-    loadAssignedLeads(supabase, orgId, userId),
   ]);
-  if (stagesResult.error) {
-    console.error('[cockpit] cockpit_lead_stages:', stagesResult.error.message);
-    return { success: false, error: 'Não foi possível filtrar a carteira.' };
-  }
-  if (!leads.success) return leads;
+  if (!items.success) return items;
 
-  const stageById = new Map(
-    ((stagesResult.data ?? []) as Array<{ lead_id: string; stage: string }>).flatMap((r) => (
-      isLeadStage(r.stage) ? [[r.lead_id, r.stage] as const] : []
-    )),
-  );
-
-  const items = leads.data.flatMap((lead) => {
-    const stage = stageById.get(lead.id);
-    if (!stage) return [];
-    return [{
-      ...lead,
-      id: lead.id,
-      stage,
-      dates: stageDates(lead),
-      updatedAt: lead.updated_at,
-      haystack: [lead.nome_fantasia, lead.razao_social, lead.cnpj, lead.first_name, lead.last_name, lead.email, lead.telefone]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase(),
-      phoneDigits: lead.phone_digits || (lead.telefone ?? '').replace(/\D/g, ''),
-      cnpj: lead.cnpj ?? '',
-    }];
-  });
-
-  const { counts, matches } = applyPortfolio(items, { range, stage: filters.stage, search });
+  const { counts, matches } = applyPortfolio(items.data, { range, stage: filters.stage, search });
   const lastPage = Math.max(1, Math.ceil(matches.length / perPage));
   const safePage = Math.min(Math.max(1, page), lastPage);
   const pageItems = matches.slice((safePage - 1) * perPage, safePage * perPage);
@@ -219,6 +190,52 @@ async function fetchFiltered(input: {
     success: true,
     data: { rows, total: matches.length, page: safePage, perPage, stageCounts: counts },
   };
+}
+
+type PortfolioLead = LoadedLead & PortfolioItem;
+
+/** Carteira inteira do SDR com a etapa atual de cada lead (base de cartões e lista filtrada). */
+async function loadPortfolioItems(input: {
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>;
+  rpc: Rpc;
+  orgId: string;
+  userId: string;
+}): Promise<{ success: true; data: PortfolioLead[] } | { success: false; error: string }> {
+  const { supabase, rpc, orgId, userId } = input;
+  const [stagesResult, leads] = await Promise.all([
+    rpc('cockpit_lead_stages', { p_user_id: userId }),
+    loadAssignedLeads(supabase, orgId, userId),
+  ]);
+  if (stagesResult.error) {
+    console.error('[cockpit] cockpit_lead_stages:', stagesResult.error.message);
+    return { success: false, error: 'Não foi possível filtrar a carteira.' };
+  }
+  if (!leads.success) return leads;
+
+  const stageById = new Map(
+    ((stagesResult.data ?? []) as Array<{ lead_id: string; stage: string }>).flatMap((r) => (
+      isLeadStage(r.stage) ? [[r.lead_id, r.stage] as const] : []
+    )),
+  );
+
+  const data = leads.data.flatMap((lead) => {
+    const stage = stageById.get(lead.id);
+    if (!stage) return [];
+    return [{
+      ...lead,
+      id: lead.id,
+      stage,
+      dates: stageDates(lead),
+      updatedAt: lead.updated_at,
+      haystack: [lead.nome_fantasia, lead.razao_social, lead.cnpj, lead.first_name, lead.last_name, lead.email, lead.telefone]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase(),
+      phoneDigits: lead.phone_digits || (lead.telefone ?? '').replace(/\D/g, ''),
+      cnpj: lead.cnpj ?? '',
+    }];
+  });
+  return { success: true, data };
 }
 
 function stageDates(lead: LoadedLead): StageDates {

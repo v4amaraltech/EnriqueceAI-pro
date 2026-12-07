@@ -118,6 +118,66 @@ export function stageEnteredAt(stage: LeadStageKey, dates: StageDates): string {
   return typeof value === 'string' && value ? value : dates.updated_at;
 }
 
+/**
+ * Posição no funil. No Show fica no mesmo degrau da reunião agendada;
+ * Desqualificado é saída, não degrau.
+ */
+const FUNNEL_RANK: Record<LeadStageKey, number> = {
+  desqualificado: -1,
+  entrada: 0,
+  tentativa: 1,
+  conexao: 2,
+  sql: 3,
+  no_show: 3,
+  sal: 4,
+};
+
+/**
+ * Data em que o lead PASSOU pela etapa, ou `null` se nunca passou. Usada pelos
+ * cartões (contagem de funil): quem fez a reunião também conta em "Reunião
+ * agendada", em "Conexão", em "Tentativa" e em "Entrada".
+ *
+ * Etapa já ultrapassada sem carimbo próprio usa a data em que o lead chegou na
+ * etapa atual (ele passou por ela no máximo até ali).
+ */
+export function stagePassedAt(stage: LeadStageKey, current: LeadStageKey, dates: StageDates): string | null {
+  if (stage === current) return stageEnteredAt(stage, dates);
+  const rank = FUNNEL_RANK[current];
+  const reachedAt = stageEnteredAt(current, dates);
+  switch (stage) {
+    case 'entrada':
+      return dates.created_at;
+    case 'tentativa':
+      return dates.contacted_at ?? (rank >= FUNNEL_RANK.tentativa ? reachedAt : null);
+    case 'conexao':
+      return rank >= FUNNEL_RANK.conexao ? (dates.qualified_at ?? reachedAt) : null;
+    case 'sql':
+      return dates.meeting_scheduled_at ?? (rank >= FUNNEL_RANK.sql ? reachedAt : null);
+    case 'no_show':
+      return dates.meeting_no_show_at;
+    case 'desqualificado':
+      return dates.lost_at;
+    case 'sal':
+      // Reunião realizada vence qualquer outra etapa: se a atual não é SAL, não passou.
+      return null;
+  }
+}
+
+/** Cartões: quantos leads passaram por cada etapa dentro do período. */
+export function funnelCounts(
+  items: Array<Pick<PortfolioItem, 'stage' | 'dates'>>,
+  range: PortfolioRange | null,
+): Record<LeadStageKey, number> {
+  const counts = emptyStageCounts();
+  for (const item of items) {
+    for (const { key } of LEAD_STAGES) {
+      const passedAt = stagePassedAt(key, item.stage, item.dates);
+      if (passedAt && inPortfolioPeriod(passedAt, range)) counts[key] += 1;
+    }
+  }
+  return counts;
+}
+
 export function inPortfolioPeriod(iso: string, range: PortfolioRange | null): boolean {
   if (!range) return true;
   const time = new Date(iso).getTime();
@@ -156,20 +216,16 @@ export function emptyStageCounts(): Record<LeadStageKey, number> {
 }
 
 /**
- * Cartões e lista passam pelo mesmo corte de data e etapa.
- * A busca só reduz a lista. A contagem do cartão não muda com ela.
+ * Cartões contam o funil: todo lead que passou pela etapa no período
+ * (`funnelCounts`). A lista mostra os pendentes: só quem ESTÁ na etapa agora
+ * e chegou nela no período. A busca só reduz a lista; o cartão não muda com ela.
  */
 export function applyPortfolio<T extends PortfolioItem>(
   items: T[],
   input: { range: PortfolioRange | null; stage: LeadStageKey | null; search: string },
 ): { counts: Record<LeadStageKey, number>; matches: T[] } {
-  const counts = emptyStageCounts();
-  const inPeriod: T[] = [];
-  for (const item of items) {
-    if (!inPortfolioPeriod(stageEnteredAt(item.stage, item.dates), input.range)) continue;
-    counts[item.stage] += 1;
-    inPeriod.push(item);
-  }
+  const counts = funnelCounts(items, input.range);
+  const inPeriod = items.filter((item) => inPortfolioPeriod(stageEnteredAt(item.stage, item.dates), input.range));
   const searched = input.search.trim()
     ? inPeriod.filter((item) => matchesPortfolioSearch(item, input.search))
     : inPeriod;
