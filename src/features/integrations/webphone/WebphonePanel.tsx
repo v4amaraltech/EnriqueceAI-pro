@@ -12,7 +12,7 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Grid3x3, Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
+import { GripVertical, Grid3x3, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { scheduleActivity } from '@/features/activities/actions/schedule-activity';
@@ -560,6 +560,11 @@ export function WebphonePanel({ liveListen = false }: { liveListen?: boolean }) 
     orphanDraft;
   const idle = !liveCall && !showingDialing && stage.kind === 'idle' && !hasRecoverableNotes;
   const idleProblem = webphoneIdleProblem(webphone);
+  // O aviso do ramal é fixo na tela e pode cobrir a navegação (abas do Cockpit).
+  // O SDR pode fechá-lo; ele volta se o problema mudar.
+  const problemKey = `${webphone.registration}|${webphone.error ?? ''}|${webphone.sessionConflict ?? ''}|${webphone.mic}`;
+  const [dismissedProblem, setDismissedProblem] = useState<string | null>(null);
+  const problemDismissed = idle && idleProblem && dismissedProblem === problemKey;
   // Pill com botão (microfone ou ramal em outra aba) precisa de espaço para o texto.
   const idleNeedsAction = webphoneIdleNeedsAction(webphone);
 
@@ -624,7 +629,7 @@ export function WebphonePanel({ liveListen = false }: { liveListen?: boolean }) 
           />
         </div>
       ) : (
-        <IdlePill state={webphone} />
+        <IdlePill state={webphone} onDismiss={idle ? () => setDismissedProblem(problemKey) : undefined} />
       )}
       <RecoverableNotes
         holds={ctxState.heldNotes}
@@ -645,7 +650,7 @@ export function WebphonePanel({ liveListen = false }: { liveListen?: boolean }) 
 
   return (
     <>
-      {idle && !idleProblem ? null : liveDockTarget ? createPortal(shell, liveDockTarget) : shell}
+      {(idle && !idleProblem) || problemDismissed ? null : liveDockTarget ? createPortal(shell, liveDockTarget) : shell}
 
       {!showingDialing && resultCall?.context && (
         <CallResultModal
@@ -819,7 +824,7 @@ function DraggableBox({
 // Conteúdos
 // ---------------------------------------------------------------------------
 
-function IdlePill({ state }: { state: WebphoneState }) {
+function IdlePill({ state, onDismiss }: { state: WebphoneState; onDismiss?: () => void }) {
   const reg = REGISTRATION_LABEL[state.registration];
   const [micPending, setMicPending] = useState(false);
   const [sessionPending, setSessionPending] = useState(false);
@@ -856,6 +861,18 @@ function IdlePill({ state }: { state: WebphoneState }) {
             ? 'Extensão da API4COM atendeu no lugar'
             : reg.text}
         {state.error && state.registration === 'error' && ` · ${state.error}`}
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            // Não deixa o clique virar arrasto do painel.
+            onPointerDown={(e) => e.stopPropagation()}
+            aria-label="Fechar aviso do webphone"
+            className="ml-auto rounded p-0.5 hover:bg-[var(--muted)]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        )}
       </span>
       {state.sessionConflict && (
         <div className="space-y-1.5">

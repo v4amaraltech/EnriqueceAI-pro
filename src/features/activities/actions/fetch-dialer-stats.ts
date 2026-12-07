@@ -17,7 +17,7 @@ export async function fetchDialerStats(): Promise<ActionResult<DialerStats>> {
   if (!result.success) {
     return {
       success: true,
-      data: { leadsWithoutPhone: 0, leadsAtDailyLimit: 0, leadsWithSnooze: 0, totalAvailable: 0 },
+      data: { leadsWithoutPhone: 0, leadsAtDailyLimit: 0, totalAvailable: 0 },
     };
   }
   return { success: true, data: result.data.stats };

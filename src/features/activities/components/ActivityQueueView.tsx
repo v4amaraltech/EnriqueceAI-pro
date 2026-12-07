@@ -100,7 +100,7 @@ function applyFilters(activities: PendingActivity[], filters: ActivityFilterValu
   });
 }
 
-const defaultStats: DialerStats = { leadsWithoutPhone: 0, leadsAtDailyLimit: 0, leadsWithSnooze: 0, totalAvailable: 0 };
+const defaultStats: DialerStats = { leadsWithoutPhone: 0, leadsAtDailyLimit: 0, totalAvailable: 0 };
 const defaultPrefs: DialerPreferences = { simultaneous_phones: 2, daily_limit_per_lead: 3 };
 
 export function ActivityQueueView({ initialActivities, progress, dialerQueue = [], dialerStats, dialerPreferences, dialerProvider = null, showPowerDialer = true, availableLeadsCount = 0, activeProspectingCount = 0, availableLeadIds = [], allCadenceNames = [], isManager = false, members = [], leadCardEnabled = false, priorityQueueEnabled = false }: ActivityQueueViewProps) {

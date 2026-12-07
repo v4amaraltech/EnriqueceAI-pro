@@ -123,7 +123,7 @@ function renderDialer(queue: DialerQueueItem[], leadCardEnabled = false, priorit
     <TooltipProvider>
       <PowerDialerTab
         initialQueue={queue}
-        stats={{ leadsWithoutPhone: 0, leadsAtDailyLimit: 0, leadsWithSnooze: 0, totalAvailable: queue.length }}
+        stats={{ leadsWithoutPhone: 0, leadsAtDailyLimit: 0, totalAvailable: queue.length }}
         preferences={{ simultaneous_phones: 2, daily_limit_per_lead: 3 }}
         leadCardEnabled={leadCardEnabled}
         priorityQueueEnabled={priorityQueueEnabled}
