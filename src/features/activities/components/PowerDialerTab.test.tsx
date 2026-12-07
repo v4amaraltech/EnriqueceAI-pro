@@ -25,7 +25,6 @@ function renderWithProvider(ui: React.ReactElement) {
 const defaultStats: DialerStats = {
   leadsWithoutPhone: 1,
   leadsAtDailyLimit: 0,
-  leadsWithSnooze: 0,
   totalAvailable: 2,
 };
 
@@ -119,6 +118,14 @@ describe('PowerDialerTab', () => {
     expect(screen.queryByText('Preferencias')).not.toBeInTheDocument();
     expect(screen.queryByText('Telefones simultaneos')).not.toBeInTheDocument();
     expect(screen.getByText('Leads fora da fila')).toBeInTheDocument();
+  });
+
+  it('"Leads fora da fila" não mostra mais a linha "Snooze ativo"', () => {
+    renderWithProvider(
+      <PowerDialerTab initialQueue={mockQueue} stats={defaultStats} preferences={defaultPrefs} />,
+    );
+    expect(screen.getByText('Limite diario atingido')).toBeInTheDocument();
+    expect(screen.queryByText('Snooze ativo')).not.toBeInTheDocument();
   });
 
   it('renders sidebar stats', () => {

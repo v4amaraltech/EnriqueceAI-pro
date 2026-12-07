@@ -865,6 +865,20 @@ describe('WebphonePanel: pill do microfone e do ramal em outra aba', () => {
     expect(client.reconnectWebphone).toHaveBeenCalledTimes(1);
   });
 
+  it('aviso de erro do ramal pode ser fechado e volta se o erro mudar', async () => {
+    phone.set({ ...ready, registration: 'error', error: 'Registro SIP recusado (403)' });
+    render(<WebphonePanel />);
+    expect(screen.getByText(/Webphone com erro · Registro SIP recusado \(403\)/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar aviso do webphone' }));
+    expect(screen.queryByRole('region', { name: 'Webphone' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      phone.set({ ...ready, registration: 'error', error: 'Registro SIP recusado (401)' });
+    });
+    expect(screen.getByText(/Registro SIP recusado \(401\)/)).toBeInTheDocument();
+  });
+
   it('webphone desligado pelo gestor (disabled sem conflito): nada na tela', () => {
     phone.set(initialWebphoneState);
     render(<WebphonePanel />);

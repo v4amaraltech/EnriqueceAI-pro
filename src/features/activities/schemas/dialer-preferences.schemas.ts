@@ -23,6 +23,5 @@ export interface DialerPreferences {
 export interface DialerStats {
   leadsWithoutPhone: number;
   leadsAtDailyLimit: number;
-  leadsWithSnooze: number;
   totalAvailable: number;
 }

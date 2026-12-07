@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Ban, Clock, Phone, Users } from 'lucide-react';
+import { AlertTriangle, Ban, Phone, Users } from 'lucide-react';
 
 import { Badge } from '@/shared/components/ui/badge';
 import {
@@ -53,19 +53,6 @@ export function DialerSidebar({ preferences, stats }: DialerSidebarProps) {
               <TooltipContent>Leads que ja foram chamados {preferences.daily_limit_per_lead}x hoje</TooltipContent>
             </Tooltip>
             <Badge variant="secondary" className="text-xs">{stats.leadsAtDailyLimit}</Badge>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="flex cursor-help items-center gap-1.5 text-xs text-[var(--muted-foreground)] dark:text-[var(--foreground)]">
-                  <Clock className="h-3 w-3" />
-                  Snooze ativo
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>Leads com snooze ativo (em breve)</TooltipContent>
-            </Tooltip>
-            <Badge variant="secondary" className="text-xs">{stats.leadsWithSnooze}</Badge>
           </div>
         </div>
       </div>

@@ -110,7 +110,7 @@ describe('fetchDialerQueueWithStats', () => {
     expect(result.data.stats).toEqual({
       leadsWithoutPhone: 1,
       leadsAtDailyLimit: 1,
-      leadsWithSnooze: 0,
+     
       totalAvailable: 4,
     });
   });
@@ -135,7 +135,7 @@ describe('fetchDialerQueueWithStats', () => {
 
     expect(result).toEqual({
       success: true,
-      data: { items: [], stats: { leadsWithoutPhone: 0, leadsAtDailyLimit: 0, leadsWithSnooze: 0, totalAvailable: 0 }, priorityQueueEnabled: false },
+      data: { items: [], stats: { leadsWithoutPhone: 0, leadsAtDailyLimit: 0, totalAvailable: 0 }, priorityQueueEnabled: false },
     });
   });
 

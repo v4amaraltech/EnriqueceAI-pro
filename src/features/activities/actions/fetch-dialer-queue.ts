@@ -73,7 +73,7 @@ export interface DialerQueueWithStats {
   priorityQueueEnabled: boolean;
 }
 
-const EMPTY_STATS: DialerStats = { leadsWithoutPhone: 0, leadsAtDailyLimit: 0, leadsWithSnooze: 0, totalAvailable: 0 };
+const EMPTY_STATS: DialerStats = { leadsWithoutPhone: 0, leadsAtDailyLimit: 0, totalAvailable: 0 };
 
 export async function fetchDialerQueue(): Promise<ActionResult<DialerQueueItem[]>> {
   const result = await fetchDialerQueueWithStats();
@@ -284,7 +284,6 @@ export async function fetchDialerQueueWithStats(): Promise<ActionResult<DialerQu
       stats: {
         leadsWithoutPhone,
         leadsAtDailyLimit,
-        leadsWithSnooze: 0, // ainda não existe snooze
         totalAvailable: items.length,
       },
       priorityQueueEnabled,
