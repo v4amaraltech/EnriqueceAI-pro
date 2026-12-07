@@ -9,9 +9,17 @@ import {
   resolveApi4ComOrgScope,
 } from '@/features/integrations/services/api4com-org-scope';
 import { parseApi4ComTimestamp } from '@/features/integrations/services/api4com-time';
+import { findLinkedProviderIds } from '@/features/integrations/services/api4com-linked-ids';
 import { mergeCallsMetadata } from '@/features/calls/services/merge-calls-metadata';
 
 export const maxDuration = 300;
+
+// A rotina roda a cada 30 min (pg_cron). Olhar 24 h refazia o trabalho de 47
+// rodadas anteriores e estourava os 15 s do pg_net. 3 h cobrem a rodada
+// perdida e o atraso do webhook; o webhook em tempo real e o reconcile horário
+// cobrem o resto.
+export const BACK_ASSOCIATE_DEFAULT_SINCE_HOURS = 3;
+export const BACK_ASSOCIATE_DEFAULT_MAX_EVENTS = 500;
 
 const JOB_NAME = 'back-associate-api4com-webhooks';
 
@@ -93,9 +101,9 @@ async function handle(request: Request) {
     maxEvents?: number;
   };
 
-  const sinceHours = Math.min(Math.max(body.sinceHours ?? 24, 1), 720);
+  const sinceHours = Math.min(Math.max(body.sinceHours ?? BACK_ASSOCIATE_DEFAULT_SINCE_HOURS, 1), 720);
   const dryRun = body.dryRun === true;
-  const maxEvents = Math.min(Math.max(body.maxEvents ?? 500, 1), 5000);
+  const maxEvents = Math.min(Math.max(body.maxEvents ?? BACK_ASSOCIATE_DEFAULT_MAX_EVENTS, 1), 5000);
 
   const supabase = createServiceRoleClient();
   const since = new Date(Date.now() - sinceHours * 60 * 60 * 1000).toISOString();
@@ -127,20 +135,22 @@ async function handle(request: Request) {
   let totalUnmatched = 0;
   let totalStatusUpdated = 0;
 
-  for (const ev of events) {
+  // Ids já ligados (primário e alternativo) checados em lote, antes do laço.
+  const providerIds = events.map((e) => e.payload?.id).filter((id): id is string => typeof id === 'string' && !!id);
+  const linkedIds = await findLinkedProviderIds(supabase, providerIds, new Date(since));
+
+  let totalAlreadyLinked = 0;
+  let totalErrors = 0;
+
+  async function processEvent(ev: WebhookRow): Promise<'linked' | 'done'> {
     const p = ev.payload;
     if (!p?.id || !p.caller || !p.called || !p.startedAt) {
       totalUnmatched++;
-      continue;
+      return 'done';
     }
 
-    // Skip if this webhook id is already linked to a call
-    const { data: alreadyLinked } = (await from(supabase, 'calls')
-      .select('id')
-      .eq('metadata->>api4com_call_id', p.id)
-      .limit(1)
-      .maybeSingle()) as { data: { id: string } | null };
-    if (alreadyLinked) continue;
+    // Já ligado (id primário ou alternativo): nada a fazer.
+    if (linkedIds.has(p.id)) return 'linked';
 
     // Match window: started_at ±5 min, origin=caller, destination ends
     // with last 8 digits of called. parseApi4ComTimestamp handles the
@@ -150,7 +160,7 @@ async function handle(request: Request) {
     const startedAt = parseApi4ComTimestamp(p.startedAt);
     if (!startedAt) {
       totalUnmatched++;
-      continue;
+      return 'done';
     }
     const lo = new Date(startedAt.getTime() - 5 * 60 * 1000).toISOString();
     const hi = new Date(startedAt.getTime() + 5 * 60 * 1000).toISOString();
@@ -158,7 +168,7 @@ async function handle(request: Request) {
     const orgScope = resolveApi4ComOrgScope(scopeConnections ?? [], p.domain);
     if (orgScope.length === 0) {
       totalUnmatched++;
-      continue;
+      return 'done';
     }
 
     const { data: candidates } = (await from(supabase, 'calls')
@@ -175,12 +185,12 @@ async function handle(request: Request) {
 
     if (matches.length === 0) {
       totalUnmatched++;
-      continue;
+      return 'done';
     }
     if (matches.length > 1) {
       // Don't guess — log for diagnostic, leave unlinked
       totalAmbiguous++;
-      continue;
+      return 'done';
     }
 
     const call = matches[0]!;
@@ -221,10 +231,20 @@ async function handle(request: Request) {
     orgRes.matched++;
     totalMatched++;
     perOrg.set(call.org_id, orgRes);
+    linkedIds.add(p.id);
+    return 'done';
   }
 
-  totalAmbiguous += 0; // already counted inline
-  totalUnmatched += 0;
+  // Um evento que falha não derruba os outros: o próximo turno refaz (idempotente).
+  for (const ev of events) {
+    try {
+      const outcome = await processEvent(ev);
+      if (outcome === 'linked') totalAlreadyLinked++;
+    } catch (err) {
+      totalErrors++;
+      console.error(`[back-associate] falha ao processar o evento ${ev.id}:`, err instanceof Error ? err.message : err);
+    }
+  }
 
   return NextResponse.json({
     job: JOB_NAME,
@@ -234,6 +254,8 @@ async function handle(request: Request) {
     matched: totalMatched,
     ambiguous: totalAmbiguous,
     unmatched: totalUnmatched,
+    already_linked: totalAlreadyLinked,
+    errors: totalErrors,
     status_updated: totalStatusUpdated,
     per_org: Array.from(perOrg.values()),
     checked_at: new Date().toISOString(),
