@@ -5,6 +5,7 @@ import { from } from '@/lib/supabase/from';
 
 import { overdueCutoff } from '@/features/activities/utils/overdue';
 
+import { isExcludedFromFinished } from '../utils/finished-cadence-filter';
 import { expectedByBusinessDay, seriesTargetForDay } from '../utils/pacing';
 import { currentDayOfMonthBrt } from '../utils/brt-now';
 import { meetingsHeldWindowFilter } from '../utils/meetings-held-window';
@@ -184,6 +185,7 @@ function buildRankingCardData(
 /**
  * Card 1: Leads Finalizados — enrollments completed/replied, attributed to lead's assigned_to
  * Only counts users with role='sdr' — managers are excluded.
+ * Recovery e e-mail automático ficam fora (isExcludedFromFinished).
  */
 export async function fetchLeadsFinishedRanking(
   supabase: SupabaseClient,
@@ -200,9 +202,15 @@ export async function fetchLeadsFinishedRanking(
     .in('status', ['active', 'invited'])) as { data: Array<{ user_id: string }> | null };
   const sdrIds = new Set((sdrs ?? []).map((s) => s.user_id));
 
+  // Recovery e e-mail automático não contam (ver finished-cadence-filter.ts)
+  const { data: cadences } = (await from(supabase, 'cadences')
+    .select('id, name, type')
+    .eq('org_id', orgId)) as { data: Array<{ id: string; name: string | null; type: string | null }> | null };
+  const excludedCadenceIds = new Set((cadences ?? []).filter(isExcludedFromFinished).map((c) => c.id));
+
   // Query enrollments in the period with lead_id for attribution
   let query = from(supabase, 'cadence_enrollments')
-    .select('lead_id, enrolled_by, status')
+    .select('lead_id, enrolled_by, status, cadence_id')
     .eq('org_id', orgId)
     .limit(10000);
 
@@ -213,10 +221,10 @@ export async function fetchLeadsFinishedRanking(
   }
 
   const { data: enrollments } = (await query) as {
-    data: Array<{ lead_id: string; enrolled_by: string; status: string }> | null;
+    data: Array<{ lead_id: string; enrolled_by: string; status: string; cadence_id?: string | null }> | null;
   };
 
-  const rows = enrollments ?? [];
+  const rows = (enrollments ?? []).filter((e) => !e.cadence_id || !excludedCadenceIds.has(e.cadence_id));
   if (rows.length === 0) {
     const monthStart = `${filters.month}-01`;
     const { data: goal } = (await from(supabase, 'goals')
