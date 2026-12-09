@@ -43,6 +43,7 @@ import type { LeadSourceOption } from '../actions/get-lead-source-options';
 import { LEAD_SOURCE_OPTIONS, SEGMENTO_OPTIONS } from '../schemas/lead.schemas';
 import { getCanalOptions } from '../utils/canal-options';
 import { updateLead } from '../actions/update-lead';
+import { ORIGIN_GUARD_HINT } from '../constants/lead-origin-guard';
 
 import { CurrencyInput, formatBRL } from './CurrencyInput';
 import { LeadNotes } from './LeadNotes';
@@ -163,7 +164,6 @@ export function LeadInfoPanel({
 
   const orgContext = useContext(OrgContext);
   const members = orgContext?.members ?? [];
-
   const isFieldVisible = useCallback((key: string) => {
     if (!standardFieldSettings || standardFieldSettings.length === 0) return true;
     const setting = standardFieldSettings.find((s) => s.field_key === key);
@@ -185,6 +185,12 @@ export function LeadInfoPanel({
     setData(initialData);
     setTrackedLeadId(initialData.id);
   }
+
+  // Origem e Sub-origem: só o gestor MUDA valor já preenchido (trigger no banco); vazio continua editável,
+  // e a chave lead_origin_guard desligada libera. Sem contexto da organização, vale a trava.
+  const originLocked = !(orgContext?.isManager ?? false) && (orgContext?.leadOriginGuard ?? true);
+  const lockSource = originLocked && Boolean(data.lead_source?.trim());
+  const lockCanal = originLocked && Boolean(data.canal?.trim());
 
   const availableTabs: { id: TabId; icon: typeof User; label: string }[] = [
     { id: 'dados', icon: User, label: 'Dados' },
@@ -576,7 +582,13 @@ export function LeadInfoPanel({
                       />
                     </div>
                   )}
-                  {isFieldVisible('lead_source') && (
+                  {isFieldVisible('lead_source') && lockSource && (
+                    <div className="space-y-1" data-testid="origin-readonly-lead_source">
+                      <MeetimeFieldRow label="Origem" value={sourceOptions.find((o) => o.value === data.lead_source)?.label ?? data.lead_source ?? '—'} />
+                      <p className="text-xs text-[var(--muted-foreground)]">{ORIGIN_GUARD_HINT}</p>
+                    </div>
+                  )}
+                  {isFieldVisible('lead_source') && !lockSource && (
                     <div className="space-y-1">
                       <p className="text-xs text-[var(--muted-foreground)] dark:text-[var(--foreground)]">Origem</p>
                       <Select
@@ -599,7 +611,13 @@ export function LeadInfoPanel({
                       </Select>
                     </div>
                   )}
-                  {isFieldVisible('canal') && (
+                  {isFieldVisible('canal') && lockCanal && (
+                    <div className="space-y-1" data-testid="origin-readonly-canal">
+                      <MeetimeFieldRow label="Sub-origem" value={data.canal || '—'} />
+                      <p className="text-xs text-[var(--muted-foreground)]">{ORIGIN_GUARD_HINT}</p>
+                    </div>
+                  )}
+                  {isFieldVisible('canal') && !lockCanal && (
                     <div className="space-y-1">
                       <p className="text-xs text-[var(--muted-foreground)] dark:text-[var(--foreground)]">Sub-origem</p>
                       <Select

@@ -12,6 +12,8 @@ export interface OrgContextValue {
   members: OrganizationMemberRow[];
   currentMember: OrganizationMemberRow;
   isManager: boolean;
+  /** Trava de Origem/Sub-origem ligada (app_flags.lead_origin_guard; ausente = ligada). */
+  leadOriginGuard?: boolean;
   loading: boolean;
 }
 
@@ -22,11 +24,13 @@ export function OrganizationProvider({
   initialOrg,
   initialMembers,
   initialMember,
+  leadOriginGuard = true,
 }: {
   children: React.ReactNode;
   initialOrg: OrganizationRow;
   initialMembers: OrganizationMemberRow[];
   initialMember: OrganizationMemberRow;
+  leadOriginGuard?: boolean;
 }) {
   const [organization, setOrganization] = useState(initialOrg);
   const [members, setMembers] = useState(initialMembers);
@@ -90,6 +94,7 @@ export function OrganizationProvider({
         members,
         currentMember: initialMember,
         isManager: initialMember.role === 'manager',
+        leadOriginGuard,
         loading: false,
       }}
     >
