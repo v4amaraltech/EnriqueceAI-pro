@@ -20,6 +20,7 @@ import { TrialBanner } from '@/features/billing/components/TrialBanner';
 import type { SubscriptionStatus } from '@/features/billing/types';
 import { BILLING_EXEMPT_PREFIXES, isSubscriptionBlocked } from '@/features/billing/utils/subscription-access';
 import { Api4ComWebphoneMount } from '@/features/integrations/webphone/Api4ComWebphoneMount';
+import { isLeadOriginGuardOn } from '@/features/leads/services/lead-origin-guard-flag';
 import { NotificationProvider } from '@/features/notifications/components/NotificationProvider';
 
 import { Breadcrumbs } from '@/shared/components/Breadcrumbs';
@@ -80,7 +81,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Fetch subscription, members and user names in parallel
   const orgId = memberData.organization.id;
 
-  const [subscriptionResult, membersResult, pendingCount] = await Promise.all([
+  const [subscriptionResult, membersResult, pendingCount, leadOriginGuard] = await Promise.all([
     (from(supabase, 'subscriptions')
       .select('status, current_period_end')
       .eq('org_id', orgId)
@@ -91,6 +92,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .eq('org_id', orgId) as unknown as Promise<{ data: OrganizationMemberRow[] | null }>),
 
     fetchPendingActivitiesCount(),
+
+    // Trava de Origem/Sub-origem: só a tela da ficha usa; nunca falha o layout (erro = travado).
+    isLeadOriginGuardOn(),
   ]);
 
   // Convites pendentes do próprio usuário (nunca bloqueia o layout se falhar)
@@ -154,6 +158,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           initialOrg={memberData.organization}
           initialMembers={enrichedMembers}
           initialMember={currentMember}
+          leadOriginGuard={leadOriginGuard}
         >
           <NotificationProvider userId={user.id}>
             <SubscriptionGuard status={subscriptionStatus} periodEnd={subscriptionPeriodEnd}>

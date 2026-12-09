@@ -13,7 +13,10 @@ import { from } from '@/lib/supabase/from';
 import { logLeadEvent } from './log-lead-event';
 import { recalcFitScoreForLead } from './recalc-fit-scores';
 import { normalizeOriginFields } from '../schemas/lead.schemas';
+import { isLeadOriginGuardOn } from '../services/lead-origin-guard-flag';
+import { isOriginValueChange } from '../utils/origin-guard';
 import { leadFieldLabel } from '../constants/lead-field-labels';
+import { ORIGIN_GUARD_DB_MESSAGE, ORIGIN_GUARD_MESSAGE } from '../constants/lead-origin-guard';
 
 /**
  * Resume paused enrollments when lead data is updated.
@@ -50,6 +53,18 @@ async function resumePausedEnrollments(
     console.warn(`[lead-update] Resumed ${count} paused enrollments for lead=${leadId} reasons=${reasons.join(',')}`);
   }
   return count;
+}
+
+/** O RAISE do trigger desfaz o próprio log, então a tentativa barrada é registrada aqui. Só nomes de campos. */
+function logOriginBlocked(orgId: string, userId: string, leadId: string, fields: string[], layer: 'app' | 'db'): void {
+  logAudit({
+    orgId,
+    userId,
+    action: 'lead.origin_change_blocked',
+    resourceType: 'lead',
+    resourceId: leadId,
+    metadata: { fields, layer },
+  });
 }
 
 export async function updateLead(
@@ -133,6 +148,19 @@ export async function updateLead(
     .eq('org_id', orgId)
     .single()) as { data: Record<string, unknown> | null };
 
+  // Origem e Sub-origem: só o gestor MUDA um valor já preenchido (o trigger zz_guard_lead_origin é a
+  // trava de verdade; isto recusa antes e evita o erro de banco). Preencher vazio e valor igual passam.
+  // A chave app_flags.lead_origin_guard (enabled=false) desliga app, tela e banco; erro de leitura = travado.
+  if (currentLead && auth.data.role !== 'manager') {
+    const attempted = (['lead_source', 'canal'] as const).filter(
+      (key) => key in safeUpdates && isOriginValueChange(currentLead[key], safeUpdates[key]),
+    );
+    if (attempted.length > 0 && (await isLeadOriginGuardOn())) {
+      logOriginBlocked(orgId, auth.data.userId, leadId, attempted, 'app');
+      return { success: false, error: ORIGIN_GUARD_MESSAGE };
+    }
+  }
+
   // If email is being updated and it changed, clear bounce flag
   const newEmail = safeUpdates.email as string | undefined;
   const emailChanged = newEmail !== undefined && newEmail !== (currentLead?.email as string | null) && newEmail;
@@ -157,6 +185,12 @@ export async function updateLead(
     console.error('[updateLead] Error:', error.message, 'Fields:', Object.keys(safeUpdates));
 
     const pgCode = (error as { code?: string }).code;
+    // 42501 também é violação de RLS: só vale como trava de Origem se a mensagem for a do trigger.
+    if (pgCode === '42501' && error.message?.includes(ORIGIN_GUARD_DB_MESSAGE)) {
+      const attempted = (['lead_source', 'canal'] as const).filter((key) => key in safeUpdates);
+      logOriginBlocked(orgId, auth.data.userId, leadId, attempted, 'db');
+      return { success: false, error: ORIGIN_GUARD_MESSAGE };
+    }
     if (pgCode === '23505' && 'cnpj' in safeUpdates && typeof safeUpdates.cnpj === 'string') {
       const attemptedCnpj = safeUpdates.cnpj;
       const { data: conflict } = (await from(supabase, 'leads')
