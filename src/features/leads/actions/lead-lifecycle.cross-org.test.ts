@@ -44,7 +44,7 @@ beforeEach(() => {
   svc.ops.length = 0;
   auth.getAuthOrgIdResult.mockResolvedValue({
     success: true,
-    data: { orgId: 'org-A', userId: 'u1', supabase: { __svc: false } },
+    data: { orgId: 'org-A', userId: 'u1', role: 'manager', supabase: { __svc: false } },
   });
 });
 

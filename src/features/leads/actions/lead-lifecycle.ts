@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 
 import type { ActionResult } from '@/lib/actions/action-result';
 import { handleQueryError } from '@/lib/actions/handle-error';
+import { logAudit } from '@/lib/audit/audit-log';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { refuseTestCadence } from '@/features/cadences/services/test-mode';
 import { from } from '@/lib/supabase/from';
@@ -14,6 +15,8 @@ import { logLeadEvent } from './log-lead-event';
 import { dispatchWebhookEvent } from '@/features/cadences/services/webhook-dispatch.service';
 import { createNotificationsForOrgMembers } from '@/features/notifications/services/notification.service';
 import { scheduleInboundRecovery } from '../services/inbound-recovery.service';
+import { isLeadDeleteGuardOn } from '../services/lead-delete-guard-flag';
+import { DELETE_GUARD_DB_MESSAGE, DELETE_GUARD_MESSAGE } from '../constants/lead-delete-guard';
 
 /** Complete all active/paused enrollments for a lead (uses service role to bypass RLS) */
 async function completeEnrollmentsForLead(leadId: string, orgId: string) {
@@ -25,12 +28,31 @@ async function completeEnrollmentsForLead(leadId: string, orgId: string) {
     .in('status', ['active', 'paused']);
 }
 
+/** O RAISE do trigger desfaz o próprio log, então a tentativa barrada é registrada aqui. Só ids, sem dado pessoal. */
+function logDeleteBlocked(orgId: string, userId: string, leadId: string, layer: 'app' | 'db'): void {
+  logAudit({
+    orgId,
+    userId,
+    action: 'lead.delete_blocked',
+    resourceType: 'lead',
+    resourceId: leadId,
+    metadata: { fields: ['deleted_at'], layer },
+  });
+}
+
 export async function archiveLead(
   leadId: string,
 ): Promise<ActionResult<void>> {
   const auth = await getAuthOrgIdResult();
   if (!auth.success) return auth;
   const { orgId, supabase } = auth.data;
+
+  // Só o gestor exclui lead. A chave app_flags.lead_delete_guard (enabled=false) libera app e banco;
+  // erro ao ler a chave = travado. O trigger zz_lead_deleted_at_guard é a trava de verdade.
+  if (auth.data.role !== 'manager' && (await isLeadDeleteGuardOn())) {
+    logDeleteBlocked(orgId, auth.data.userId, leadId, 'app');
+    return { success: false, error: DELETE_GUARD_MESSAGE };
+  }
 
   // The "Archive lead" button was silently broken: it tried to set
   // status='archived' but lead_status enum only has new/contacted/qualified/won/
@@ -41,6 +63,12 @@ export async function archiveLead(
     .eq('id', leadId)
     .eq('org_id', orgId)
     .select('id')) as { data: { id: string }[] | null; error: unknown };
+
+  // 42501 também é violação de RLS: só vale como trava se a mensagem for a do trigger.
+  if ((error as { code?: string } | null)?.code === '42501' && (error as { message?: string }).message?.includes(DELETE_GUARD_DB_MESSAGE)) {
+    logDeleteBlocked(orgId, auth.data.userId, leadId, 'db');
+    return { success: false, error: DELETE_GUARD_MESSAGE };
+  }
 
   const qErr = handleQueryError(error, 'Erro ao arquivar lead', 'lead-lifecycle');
   if (qErr) return qErr;
