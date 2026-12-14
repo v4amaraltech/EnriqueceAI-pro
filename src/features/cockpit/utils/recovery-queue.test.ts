@@ -24,6 +24,10 @@ describe('motivos de perda "não retomar"', () => {
       expect(isNoResumeReason(name), name).toBe(false);
       expect(NO_RESUME_REASON_NAMES, name).not.toContain(name);
     }
-    for (const name of ['Sem interesse', 'Sem budget', 'Preço', 'Cliente']) expect(RECOVERY_BLOCKED_REASON_NAMES).not.toContain(name);
+    for (const name of ['Sem interesse', 'Sem budget', 'Preço']) expect(RECOVERY_BLOCKED_REASON_NAMES).not.toContain(name);
+  });
+
+  it('decisão de 14/12: Cliente e Cliente oculto bloqueiam a recuperação (nomes EXATOS de loss_reasons)', () => {
+    for (const name of ['Cliente', 'Cliente oculto']) expect(RECOVERY_BLOCKED_REASON_NAMES, name).toContain(name);
   });
 });
