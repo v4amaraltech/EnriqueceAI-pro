@@ -6,6 +6,7 @@ import { getWebphoneSipConfig } from '@/features/calls/actions/get-webphone-sip-
 
 import { WebphonePanel } from './WebphonePanel';
 import { startWebphone, stopWebphone } from './webphone-client';
+import { startWebphoneConflictReporting } from './webphone-conflict-report';
 
 /**
  * Liga o webphone da aba quando o gestor liberou para o usuário e monta o
@@ -18,6 +19,7 @@ export function Api4ComWebphoneMount() {
 
   useEffect(() => {
     let cancelled = false;
+    const stopReporting = startWebphoneConflictReporting();
     getWebphoneSipConfig()
       .then((r) => {
         if (cancelled || !r.success || !r.data.enabled) return;
@@ -33,6 +35,7 @@ export function Api4ComWebphoneMount() {
       .catch((err: unknown) => console.error('[webphone] start failed:', err));
     return () => {
       cancelled = true;
+      stopReporting();
       stopWebphone();
     };
   }, []);

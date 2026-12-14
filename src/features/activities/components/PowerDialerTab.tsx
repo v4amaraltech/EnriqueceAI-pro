@@ -37,6 +37,8 @@ import {
   canReceiveCalls,
   dialingBlockReason,
   webphoneUsableAfterMicGesture,
+  EXTENSION_OFF_HINT,
+  webphoneEnabledHere,
 } from '@/features/integrations/webphone/webphone-state';
 
 import { fetchDialerQueue, type DialerQueueItem } from '../actions/fetch-dialer-queue';
@@ -450,7 +452,12 @@ export function PowerDialerTab({ initialQueue, stats: initialStats, preferences:
           }
           const looksLikeNoPhone = result.error?.includes('ramal') || result.error?.includes('offline') || result.error?.includes('not registered') || result.error?.includes('503');
           if (looksLikeNoPhone && !canReceiveCalls(getWebphoneState())) {
-            toast.error('Abra a extensão API4COM (webphone) antes de ligar', { duration: 5000 });
+            toast.error(
+              webphoneEnabledHere(getWebphoneState())
+                ? `O webphone não está pronto. ${EXTENSION_OFF_HINT}`
+                : 'Abra a extensão API4COM (webphone) antes de ligar',
+              { duration: 5000 },
+            );
           } else {
             toast.error(result.error);
           }

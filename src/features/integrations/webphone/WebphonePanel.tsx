@@ -50,6 +50,7 @@ import {
   retryHeldWebphoneNotes,
   setWebphoneCallNotes,
 } from './webphone-call-context';
+import { reportWebphoneConflictAck } from './webphone-conflict-report';
 import {
   acknowledgeExtensionConflict,
   answerCall,
@@ -842,6 +843,7 @@ function IdlePill({ state, onDismiss }: { state: WebphoneState; onDismiss?: () =
   function resolveConflict() {
     if (state.sessionConflict === 'extension_answered') {
       acknowledgeExtensionConflict();
+      reportWebphoneConflictAck();
       return;
     }
     setSessionPending(true);

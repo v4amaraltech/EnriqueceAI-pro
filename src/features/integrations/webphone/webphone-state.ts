@@ -169,6 +169,17 @@ export function reduceWebphone(state: WebphoneState, event: WebphoneEvent): Webp
   }
 }
 
+/**
+ * O usuário desta aba usa o webphone? Vale para escolher o texto de ajuda: com o webphone ligado a extensão
+ * da API4COM deve ser desativada; sem ele, a ligação depende da extensão. `other_tab` para o UA (volta a
+ * `disabled`), mas continua sendo um usuário do webphone.
+ */
+export function webphoneEnabledHere(state: WebphoneState): boolean {
+  return state.registration !== 'disabled' || Boolean(state.sessionConflict);
+}
+
+export const EXTENSION_OFF_HINT = 'Desative a extensão da API4COM em chrome://extensions e recarregue a página.';
+
 /** Cabeçalho que a API4COM põe no INVITE de uma chamada originada pela API. */
 export const INTEGRATED_CALL_HEADER = 'X-Api4comintegratedcall';
 

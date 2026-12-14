@@ -55,7 +55,12 @@ import { setWebphoneCallContext } from '@/features/integrations/webphone/webphon
 import { cancelWebphoneDial, publishWebphoneDial, reserveWebphoneDial } from '@/features/integrations/webphone/webphone-dial-correlation';
 import { contextForSuccessfulLeadCall } from './lead-dial-context';
 import { getWebphoneState, prepareWebphoneMicForDial } from '@/features/integrations/webphone/webphone-client';
-import { canReceiveCalls, dialingBlockReason } from '@/features/integrations/webphone/webphone-state';
+import {
+  EXTENSION_OFF_HINT,
+  canReceiveCalls,
+  dialingBlockReason,
+  webphoneEnabledHere,
+} from '@/features/integrations/webphone/webphone-state';
 import { buildContactPhones, type ResolvedPhone } from '@/features/activities/utils/resolve-whatsapp-phone';
 import { listLeadContacts } from '../actions/lead-contacts';
 import type { LeadContact } from '../types';
@@ -374,11 +379,19 @@ export function LeadDetailLayout({ lead, timeline, enrollmentData, customFieldDe
         return;
       }
       const webphoneReady = canReceiveCalls(webphoneState);
+      const usesWebphone = webphoneEnabledHere(webphoneState);
       const result = await initiateCall({ provider: providerResult.data.provider, phone, leadId: lead.id, contactId });
       if (!result.success) {
         // Não publica contexto: o resultado pendente da ligação anterior fica na tela.
         cancelWebphoneDial(reserved.token);
-        toast.error(result.error ?? (webphoneReady ? 'Erro ao iniciar ligação.' : 'Erro ao iniciar ligação. Verifique se a extensão API4COM está aberta.'));
+        toast.error(
+          result.error ??
+            (webphoneReady
+              ? 'Erro ao iniciar ligação.'
+              : usesWebphone
+                ? `Erro ao iniciar ligação. ${EXTENSION_OFF_HINT}`
+                : 'Erro ao iniciar ligação. Verifique se a extensão API4COM está aberta.'),
+        );
         return;
       }
       // Esta tela não tem modal de resultado: o painel flutuante do webphone
@@ -390,7 +403,12 @@ export function LeadDetailLayout({ lead, timeline, enrollmentData, customFieldDe
         reserved.token,
       );
       if (nextContext) publishWebphoneDial(reserved.seq, () => setWebphoneCallContext(nextContext));
-      toast(webphoneReady ? 'Ligação iniciada — atendendo nesta aba.' : 'Ligação iniciada — certifique-se de que a extensão API4COM está aberta para atender.', {
+      const startedMessage = webphoneReady
+        ? 'Ligação iniciada — atendendo nesta aba.'
+        : usesWebphone
+          ? `Ligação iniciada. Se o webphone não atender: ${EXTENSION_OFF_HINT}`
+          : 'Ligação iniciada — certifique-se de que a extensão API4COM está aberta para atender.';
+      toast(startedMessage, {
         icon: '📞',
         duration: 5000,
       });

@@ -270,7 +270,8 @@ export function describeOriginateError(message: string, now = Date.now()): strin
     return 'A API4COM não conseguiu chamar o seu ramal. Se você acabou de desligar, aguarde alguns segundos e tente de novo; se persistir, confira se o webphone está verde.';
   }
   if (/\(424\)/.test(message) && /not registered/i.test(message)) {
-    return 'Seu ramal não está registrado na API4COM. Aguarde o webphone ficar verde (ou abra a extensão) e tente de novo.';
+    // O servidor não sabe se este usuário usa o webphone: o texto orienta os dois casos.
+    return 'Seu ramal não está registrado na API4COM. Se você liga pelo webphone, desative a extensão da API4COM, recarregue a página e aguarde ficar verde. Se liga pela extensão, confira se ela está aberta. Depois tente de novo.';
   }
   switch (originateErrorStatus(message)) {
     case 401:
