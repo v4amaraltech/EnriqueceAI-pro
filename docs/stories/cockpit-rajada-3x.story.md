@@ -1,12 +1,12 @@
-# Story: Cockpit liga até 3x seguidas no mesmo lead (15 s entre as ligações)
+# Story: Cockpit liga até 3x seguidas no mesmo lead (5 s entre as ligações)
 
 **Status:** InReview
 
 ## Descrição
-Decisão do Vini (30/11, opção 1): no motor automático do Cockpit, quando o lead não atende, o motor espera 15 s e liga de novo para o mesmo número. Uma sequência de até 3 ligações por lead por dia. Depois da 3ª grava "Não atendeu" e segue.
+Decisão do Vini (30/11, opção 1): no motor automático do Cockpit, quando o lead não atende, o motor espera 5 s e liga de novo para o mesmo número. Uma sequência de até 3 ligações por lead por dia. Depois da 3ª grava "Não atendeu" e segue.
 
 ## Critérios de aceite
-- [x] Não atendeu na 1ª/2ª: espera 15 s e liga de novo o mesmo número do mesmo lead; só a 3ª grava "Não atendeu".
+- [x] Não atendeu na 1ª/2ª: espera 5 s e liga de novo o mesmo número do mesmo lead; só a 3ª grava "Não atendeu".
 - [x] Atendeu (inclusive caixa postal marcada como atendida pela operadora): para a sequência; comportamento atual.
 - [x] Limite de 3 por lead por dia de qualquer origem; teto de 400 conta cada ligação; janela, feriado e bloqueios valem em cada ligação.
 - [x] Parar, Pausar e Pular funcionam durante a espera; a tela mostra a contagem e "tentativa N de 3".
@@ -40,3 +40,6 @@ Execução (Power Dialer), telefonia (`calls`, `webphone`), contact-engine, banc
 - src/features/cockpit/components/NextCallCardWithEngine.tsx
 - Testes: cockpit-auto-dial.sequence.test.ts (novo), use-cockpit-auto-dial.sequence.test.tsx (novo), CockpitAutoDialBar.test.tsx e testes do hook ajustados ao novo comportamento (inclusive o mock do resultado da ligação, que agora traz a causa)
 - docs/stories/cockpit-rajada-3x.story.md
+
+## Change Log
+- 14/12: espera entre as ligações da sequência reduzida de 15 s para 5 s (pedido do Vini).
