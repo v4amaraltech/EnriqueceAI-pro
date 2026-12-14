@@ -44,6 +44,8 @@ import {
   canReceiveCalls,
   dialingBlockReason,
   webphoneUsableAfterMicGesture,
+  EXTENSION_OFF_HINT,
+  webphoneEnabledHere,
 } from '@/features/integrations/webphone/webphone-state';
 import { markMeetingNoShow } from '@/features/leads/actions/lead-noshow';
 import { formatDuration } from '@/lib/utils/format';
@@ -184,6 +186,7 @@ export function ActivityPhonePanel({
   // toca aqui e a extensão do Chrome não é necessária.
   const webphone = useApi4ComWebphone();
   const webphoneReady = canReceiveCalls(webphone);
+  const usesWebphone = webphoneEnabledHere(webphone);
   // Para os avisos da tela: microfone ainda não pedido conta como webphone
   // ativo (o clique em Ligar pede no mesmo gesto).
   const webphoneUsable = webphoneUsableAfterMicGesture(webphone);
@@ -282,7 +285,9 @@ export function ActivityPhonePanel({
           result.error ||
           (webphoneReady
             ? 'Não foi possível iniciar a ligação. Tente novamente.'
-            : 'Verifique se a extensão API4COM está aberta e tente novamente.');
+            : usesWebphone
+              ? EXTENSION_OFF_HINT
+              : 'Verifique se a extensão API4COM está aberta e tente novamente.');
         console.error('[ActivityPhonePanel] initiateCall failed:', result.error);
         toast.error(errorMsg, { duration: 8000 });
         setCallState('idle');
@@ -636,8 +641,9 @@ export function ActivityPhonePanel({
         )}
         {!webphoneUsable && dialerProvider === 'api4com' && callState === 'idle' && (
           <p className="text-muted-foreground text-[11px]">
-            A ligação segue pela API4COM. Se o webphone desta aba não estiver verde, a extensão
-            atende o ramal.
+            {usesWebphone
+              ? `O webphone desta aba não está verde. ${EXTENSION_OFF_HINT}`
+              : 'A ligação segue pela API4COM. A extensão atende o ramal.'}
           </p>
         )}
         {attempts.length > 0 && (
@@ -684,8 +690,14 @@ export function ActivityPhonePanel({
               className="shrink-0 rounded"
             />
             <p className="text-xs text-amber-700 dark:text-amber-400">
-              Certifique-se de que a <strong>extensão API4COM (webphone)</strong> está aberta no
-              navegador antes de ligar.
+              {usesWebphone ? (
+                <>O webphone desta aba não está verde. {EXTENSION_OFF_HINT}</>
+              ) : (
+                <>
+                  Certifique-se de que a <strong>extensão API4COM (webphone)</strong> está aberta no
+                  navegador antes de ligar.
+                </>
+              )}
             </p>
           </div>
         ))}

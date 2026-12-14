@@ -36,6 +36,7 @@ vi.mock('./webphone-client', () => ({
   shouldAutoHangupOnCarrier: () => !carrier.dtmfUsed,
   getRemoteAudioTrack: () => ({ kind: 'audio' }),
   subscribeRemoteAudioTrack: () => () => undefined,
+  acknowledgeExtensionConflict: vi.fn(),
   getWebphoneState: () => phone.get(),
   requestWebphoneMicrophone: client.requestWebphoneMicrophone,
   takeOverWebphone: client.takeOverWebphone,
@@ -113,6 +114,9 @@ import {
 } from './webphone-call-context';
 import { resetWebphoneDialCorrelation } from './webphone-dial-correlation';
 import { WebphonePanel } from './WebphonePanel';
+
+const report = vi.hoisted(() => ({ reportWebphoneConflictAck: vi.fn() }));
+vi.mock('./webphone-conflict-report', () => report);
 
 const CALL_ID = '6f1c2a3e-0000-4000-8000-000000000031';
 const ready: WebphoneState = { ...initialWebphoneState, registration: 'registered', mic: 'granted' };
@@ -1264,5 +1268,17 @@ describe('WebphonePanel — Concluir automático pedido pelo discador dono (moto
     expect(concluded).not.toHaveBeenCalled();
     expect(screen.getByText('Ligação finalizada')).toBeInTheDocument();
     off();
+  });
+});
+
+describe('WebphonePanel — "Já desativei"', () => {
+  it('registra o clique uma vez', () => {
+    resetWebphoneCallContextForTests();
+    phone.set({ ...ready, sessionConflict: 'extension_answered' });
+    render(<WebphonePanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Já desativei' }));
+
+    expect(report.reportWebphoneConflictAck).toHaveBeenCalledTimes(1);
   });
 });

@@ -274,7 +274,7 @@ describe('describeOriginateError: erros HTTP do POST /calls', () => {
       'A API4COM não conseguiu chamar o seu ramal. Se você acabou de desligar, aguarde alguns segundos e tente de novo; se persistir, confira se o webphone está verde.',
     );
     expect(describeOriginateError('API4COM POST /calls failed (424): {"error":{"message":"user not registered"}}')).toBe(
-      'Seu ramal não está registrado na API4COM. Aguarde o webphone ficar verde (ou abra a extensão) e tente de novo.',
+      'Seu ramal não está registrado na API4COM. Se você liga pelo webphone, desative a extensão da API4COM, recarregue a página e aguarde ficar verde. Se liga pela extensão, confira se ela está aberta. Depois tente de novo.',
     );
   });
 
