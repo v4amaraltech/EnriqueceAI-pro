@@ -59,6 +59,6 @@ Base: `pesquisa.md` (Atlas). Valem sobre qualquer recomendação da pesquisa.
 
 ## Fila de recuperação: exclusões e dados (usuário, 16/11/2026)
 - Motivos de perda que ficam FORA da fila de recuperação, além de Blocklist e Adolescente/Criança: Ex-cliente (detrator) (481), Duplicado (216), Engano/Não lembra (97), Pessoa Física (121) e Desqualificado pelo closer (9).
-- NÃO excluídos (o usuário não marcou): Cliente e Cliente oculto (62 leads) continuam na fila. Confirmar com o usuário se foi intencional.
+- Decidido em 14/12: Cliente e Cliente oculto ficam FORA da recuperação (o discador ligou para um cliente; antes continuavam na fila por não terem sido marcados).
 - Os 12 perdidos sem lost_at ficam FORA por enquanto (correção do dado depois).
 - Autorizado: F7 (parte TS da fila de recuperação), tudo local, sem aplicar migration.

@@ -42,7 +42,7 @@ function setup(recovery: Row[] | null, tables: Record<string, Row[]> = {}, norma
   db = {
     tables: {
       calls: [], contact_holds: [], interactions: [], leads: [lostLead('A')], custom_fields: [], decision_events: [], scheduled_activities: [],
-      loss_reasons: [{ id: 'r-ok', org_id: ORG, name: 'Preço' }, { id: 'r-si', org_id: ORG, name: 'Sem interesse' }, { id: 'r-block', org_id: ORG, name: 'Blocklist' }, { id: 'r-spam', org_id: ORG, name: 'SPAM' }, { id: 'r-cliente', org_id: ORG, name: 'Cliente' }, { id: 'r-nicp', org_id: ORG, name: 'Não ICP' }, { id: 'r-inv', org_id: ORG, name: 'Contatos inválidos' }, { id: 'r-escopo', org_id: ORG, name: 'Serviço fora de escopo' }, { id: 'r-preco', org_id: ORG, name: 'Sem budget' }],
+      loss_reasons: [{ id: 'r-ok', org_id: ORG, name: 'Preço' }, { id: 'r-si', org_id: ORG, name: 'Sem interesse' }, { id: 'r-block', org_id: ORG, name: 'Blocklist' }, { id: 'r-spam', org_id: ORG, name: 'SPAM' }, { id: 'r-cliente', org_id: ORG, name: 'Cliente' }, { id: 'r-oculto', org_id: ORG, name: 'Cliente oculto' }, { id: 'r-nicp', org_id: ORG, name: 'Não ICP' }, { id: 'r-inv', org_id: ORG, name: 'Contatos inválidos' }, { id: 'r-escopo', org_id: ORG, name: 'Serviço fora de escopo' }, { id: 'r-preco', org_id: ORG, name: 'Sem budget' }],
       ...tables,
     },
     failReads: new Set(),
@@ -157,6 +157,28 @@ describe('pickAutoDialLead: fila de recuperação', () => {
 describe('checkDialGate: fila de recuperação', () => {
   const gate = (client: never, queue?: 'normal' | 'recovery', at: Date = NOW) => checkDialGate({ orgId: ORG, userId: ME, leadId: 'A', now: at, queue, client });
 
+  it('14/12: perdido como Cliente ou Cliente oculto NUNCA é discado: nas duas filas, com retorno vencido, "Ligar de novo" e sequência', async () => {
+    const previous = call({ id: 'c-prev', created_at: ago(2), started_at: ago(2), destination: '11999990000', contact_id: null, hangup_cause: 'NORMAL_CLEARING', metadata: { auto_dial: { attempt_no: 1 } } });
+    for (const id of ['r-cliente', 'r-oculto']) {
+      const tables = { leads: [lostLead('A', { loss_reason_id: id })], calls: [previous], scheduled_activities: [callback('A', 30)] };
+      const extras = [{}, { redialOf: 'c-prev' }, { continueOf: 'c-prev' }];
+      for (const queue of ['normal', 'recovery'] as const) {
+        for (const extra of extras) {
+          const out = await checkDialGate({ orgId: ORG, userId: ME, leadId: 'A', now: NOW, queue, client: setup([], tables), ...extra });
+          expect(out.ok, `${id} ${queue} ${JSON.stringify(extra)}`).toBe(false);
+        }
+      }
+      expect(await gate(setup([], { leads: tables.leads }), 'recovery'), id).toEqual({ ok: false, code: 'lead_unavailable' });
+    }
+  });
+
+  it('14/12: na ESCOLHA da recuperação, Cliente e Cliente oculto saem (mesmo que a função SQL os devolva)', async () => {
+    const client = setup([rec('C', 1), rec('O', 2), rec('B', 3)], {
+      leads: [lostLead('C', { loss_reason_id: 'r-cliente' }), lostLead('O', { loss_reason_id: 'r-oculto' }), lostLead('B')],
+    });
+    expect(await pickAutoDialLead({ viewer, now: NOW, queue: 'recovery', client })).toMatchObject({ kind: 'picked', leadId: 'B' });
+  });
+
   it('perdido: a fila NORMAL recusa (lead_unavailable) e a RECUPERAÇÃO libera', async () => {
     expect(await gate(setup([]), undefined)).toEqual({ ok: false, code: 'lead_unavailable' });
     expect(await gate(setup([]), 'normal')).toEqual({ ok: false, code: 'lead_unavailable' });
@@ -169,10 +191,9 @@ describe('checkDialGate: fila de recuperação', () => {
     }
   });
 
-  it('A-D5 reconferido no portão: motivo bloqueado recusa; "Cliente" passa; erro de leitura do motivo = não disca', async () => {
+  it('A-D5 reconferido no portão: motivo bloqueado recusa; erro de leitura do motivo = não disca', async () => {
     expect(await gate(setup([], { leads: [lostLead('A', { loss_reason_id: 'r-block' })] }), 'recovery')).toEqual({ ok: false, code: 'lead_unavailable' });
     expect(await gate(setup([], { leads: [lostLead('A', { loss_reason_id: 'r-spam' })] }), 'recovery')).toEqual({ ok: false, code: 'lead_unavailable' });
-    expect(await gate(setup([], { leads: [lostLead('A', { loss_reason_id: 'r-cliente' })] }), 'recovery')).toMatchObject({ ok: true });
     // Decisão de 19/11: Não ICP, Contatos inválidos e Serviço fora de escopo saem da recuperação; Sem interesse/Sem budget/Preço seguem.
     for (const id of ['r-nicp', 'r-inv', 'r-escopo']) {
       expect(await gate(setup([], { leads: [lostLead('A', { loss_reason_id: id })] }), 'recovery'), id).toEqual({ ok: false, code: 'lead_unavailable' });

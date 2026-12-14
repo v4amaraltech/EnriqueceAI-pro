@@ -28,11 +28,13 @@ export function isNoResumeReason(name: string | null | undefined): boolean {
  * "Contatos inválidos" e "Serviço fora de escopo"), comparados pelo NOME em `loss_reasons` da própria org. O SQL
  * (`lr.name <> ALL(p_blocked_reason_names)`) e o portão do TypeScript (`includes`) comparam o texto EXATO, com acento
  * e caixa: estes nomes precisam ser idênticos aos de `loss_reasons`. O TypeScript passa a lista ao SQL e o portão a
- * confere de novo na hora de discar. Valem SÓ na recuperação (a fila normal segue ligando). "Cliente" e "Cliente
- * oculto" NÃO estão aqui de propósito.
+ * confere de novo na hora de discar. Valem SÓ na recuperação (a fila normal já recusa todo perdido pelo status).
+ * "Cliente" e "Cliente oculto" ficam fora (decisão de 14/12, após o discador ligar para um cliente).
  */
 export const RECOVERY_BLOCKED_REASON_NAMES: readonly string[] = [
   ...NO_RESUME_REASON_NAMES,
+  'Cliente',
+  'Cliente oculto',
   'Ex-cliente (detrator)',
   'Duplicado',
   'Engano/Não Lembra',
