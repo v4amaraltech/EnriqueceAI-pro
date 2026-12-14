@@ -122,18 +122,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('sequência: 3 ligações seguidas no mesmo lead', () => {
-  it('não atendeu → 15 s → liga de novo; só a 3ª grava "Não atendeu" e segue', async () => {
+  it('não atendeu → 5 s → liga de novo; só a 3ª grava "Não atendeu" e segue', async () => {
     const hook = await started();
     await finish(hook, 'c1', 'not_answered');
-    expect(hook.result.current.state).toEqual({ phase: 'retry-wait', secondsLeft: 15, attempt: 2 });
-    expect(hook.result.current.statusText).toBe('Não atendeu: ligando de novo em 15 s (tentativa 2 de 3)');
-    await advance(14_000);
+    expect(hook.result.current.state).toEqual({ phase: 'retry-wait', secondsLeft: 5, attempt: 2 });
+    expect(hook.result.current.statusText).toBe('Não atendeu: ligando de novo em 5 s (tentativa 2 de 3)');
+    await advance(4000);
     expect(dialAutoLeadAction).toHaveBeenCalledTimes(1);
     await advance(1000);
     expect(dialArgs()[1]).toEqual({ leadId: 'A', expectLive: true, continueOf: 'c1', expectPhone: expect.stringContaining('11999990000') });
     await finish(hook, 'c2', 'not_answered');
     expect(resolveAutoDialNoAnswerAction).not.toHaveBeenCalled();
-    await advance(15_000);
+    await advance(5000);
     expect(dialArgs()[2]).toMatchObject({ leadId: 'A', continueOf: 'c2' });
     await finish(hook, 'c3', 'not_answered');
     expect(resolveAutoDialNoAnswerAction).toHaveBeenCalledWith({ callId: 'c3' });
@@ -149,7 +149,7 @@ describe('sequência: 3 ligações seguidas no mesmo lead', () => {
     const firstToken = lastToken;
     const firstContext = vi.mocked(setWebphoneCallContext).mock.calls[0]![0];
     // A 2ª nasce com a sessão ainda tocando; o webphone ainda mostra a anterior encerrada por um instante.
-    await advance(15_000);
+    await advance(5000);
     expect(hook.result.current.callId).toBe('c2');
     expect(hook.result.current.state.phase).toBe('awaiting-session');
     const secondToken = vi.mocked(reserveWebphoneDial).mock.results.at(-1)!.value.token;
@@ -190,7 +190,7 @@ describe('sequência: 3 ligações seguidas no mesmo lead', () => {
     vi.mocked(classifyAutoDialAnsweredAction).mockResolvedValue({ success: true, data: { status: 'verdict', verdict: 'conversou', reason: 'long_enough', machine: false } });
     const hook = await started();
     await finish(hook, 'c1', 'not_answered');
-    await advance(15_000);
+    await advance(5000);
     await finish(hook, 'c2', 'answered');
     expect(hook.result.current.state).toEqual({ phase: 'awaiting-sdr', reason: 'answered' });
     await advance(120_000);
@@ -215,7 +215,7 @@ describe('sequência: 3 ligações seguidas no mesmo lead', () => {
       window.localStorage.clear();
       const hook = await started();
       await finish(hook, 'c1', 'not_answered');
-      await advance(5000);
+      await advance(2000); // no meio da espera de 5 s
       act(() => hook.result.current[control]?.());
       await advance(0);
       expect(hook.result.current.state.phase).toBe(control === 'skip' ? 'countdown' : control === 'stop' ? 'off' : 'paused');
@@ -239,7 +239,7 @@ describe('sequência: 3 ligações seguidas no mesmo lead', () => {
     vi.mocked(dialAutoLeadAction).mockReset().mockResolvedValueOnce(dialed('c1', 1)).mockResolvedValueOnce(refused('sequence_pending')).mockResolvedValueOnce(refused('sequence_unavailable')).mockResolvedValue(dialed('c9', 1));
     const hook = await started();
     await finish(hook, 'c1', 'not_answered');
-    await advance(15_000);
+    await advance(5000);
     expect(hook.result.current.state).toMatchObject({ phase: 'retry-wait', secondsLeft: 5, attempt: 2 });
     await advance(5000);
     expect(dialArgs()[2]).toMatchObject({ continueOf: 'c1' });
@@ -247,6 +247,21 @@ describe('sequência: 3 ligações seguidas no mesmo lead', () => {
     await advance(5000);
     expect(dialArgs()[3]).toMatchObject({ leadId: 'B' });
     expect(dialArgs()[3]).not.toHaveProperty('continueOf');
+  });
+
+  it('424 na continuação (ramal ainda ocupado após os 5 s): tenta de novo a cada 5 s com a MESMA anterior, sem pausar', async () => {
+    const busy = { success: true as const, data: { status: 'ramal_busy' as const, error: 'ocupado' } };
+    vi.mocked(dialAutoLeadAction).mockReset().mockResolvedValueOnce(dialed('c1', 1)).mockResolvedValueOnce(busy).mockResolvedValueOnce(busy).mockResolvedValue(dialed('c2', 2));
+    const hook = await started();
+    await finish(hook, 'c1', 'not_answered');
+    await advance(5000);
+    expect(hook.result.current.state.phase).toBe('releasing');
+    await advance(5000);
+    await advance(5000);
+    expect(dialArgs()).toHaveLength(4);
+    for (const args of dialArgs().slice(1)) expect(args).toMatchObject({ leadId: 'A', continueOf: 'c1' });
+    expect(hook.result.current.callId).toBe('c2');
+    expect(hook.result.current.state.phase).not.toBe('paused');
   });
 
   it('SDR conclui o lead durante a espera: o desfecho vai para a ligação anterior e não há nova tentativa', async () => {

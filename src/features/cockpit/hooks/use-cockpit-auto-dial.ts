@@ -72,7 +72,7 @@ import { simulateDial, type SimulatedScript } from '../utils/simulated-dialer';
  * os efeitos (timers, discar, acompanhar a sessão SIP) e se mostra o estado.
  *
  *  - FR-1/D8: nasce Desligado; nunca lê nem grava `localStorage`.
- *  - Sequência: não atendeu na 1ª/2ª → espera 15 s e liga de novo para o MESMO lead (o servidor confere e libera).
+ *  - Sequência: não atendeu na 1ª/2ª → espera 5 s e liga de novo para o MESMO lead (o servidor confere e libera).
  *  - FR-13: Parar volta a Desligado e NÃO derruba a ligação em curso (nenhum `hangup` aqui).
  *  - FR-17: a lista de excluídos acumula na sessão (ref).
  *  - FR-18: sem `live` usa o discador simulado: nada vai à API4COM e nenhuma linha nasce em `calls`.

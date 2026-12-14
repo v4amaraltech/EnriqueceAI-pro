@@ -239,7 +239,7 @@ export const REDIAL_WINDOW_MS = 60 * 60 * 1000;
  * CRIADA o servidor aceita a continuação (toque + aviso da operadora + espera). Passado isso, volta o intervalo de 1 h.
  */
 export const DIAL_SEQUENCE = {
-  gapSeconds: 15,
+  gapSeconds: 5,
   windowMs: 5 * 60_000,
   /** A operadora ainda não avisou o fim da anterior: espera curta e pergunta de novo, até `maxPendingRetries`. */
   pendingRetrySeconds: 5,
@@ -248,7 +248,7 @@ export const DIAL_SEQUENCE = {
 
 /**
  * Linha ocupada/recusou, número errado ou falha técnica da operadora: não insiste em seguida (vale o intervalo normal).
- * Vale no servidor (`loadSequenceAnchor`) e na tela (nem começa a contagem dos 15 s).
+ * Vale no servidor (`loadSequenceAnchor`) e na tela (nem começa a contagem da espera).
  */
 export const SEQUENCE_STOP_HANGUP_CAUSES: ReadonlySet<string> = new Set([
   'USER_BUSY',
