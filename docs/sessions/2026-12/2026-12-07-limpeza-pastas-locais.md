@@ -1,6 +1,8 @@
 # Handoff — 07/12/2026 — Limpeza das pastas locais + 3 PRs que estavam parados
 
-Produção em `1ecc9e0` (conferido em `/api/version`). `main` em `1ecc9e08`.
+Em 07/12: produção em `1ecc9e0` (conferido em `/api/version`) e `main` em `1ecc9e08`.
+
+**Atualizado em 22/12:** conferência das telas em produção (seção 5) e nova limpeza de pastas (seção 6). Produção (conferida em `/api/version`) e `main` em `ff13cbd8`.
 
 ## 1. Limpeza das pastas de trabalho (worktrees)
 
@@ -94,12 +96,34 @@ Antes dessa arrumação foi feita uma cópia dos 38 arquivos, do jeito que estav
 
 - A pasta do Maestri `feattime-web-dev` foi apagada com `git worktree remove`, porque esta sessão não rodava dentro do Maestri. Se o andar ainda aparecer na barra lateral do Maestri, é só apagar por lá.
 
-## 5. Falta
+## 5. Conferência em produção (07/12)
 
-- **#737:** medir até ~14/12. As rodadas :23/:53 em `net._http_response` devem dar 200, e o job 49 em `cron.job_run_details` não deve ter timeout. Na resposta, `already_linked` deve ser a maioria e `errors` deve ficar em 0.
-- **#712 e #738:** ver na tela de produção:
-  - o card "Leads Finalizados";
-  - a lateral do Power Dialer sem "Snooze ativo";
-  - o X no aviso do ramal.
+Feita no navegador, com a conta de gestor da V4 Amaral, sem salvar nada nem iniciar ligações.
+
+- **#712, "Leads Finalizados":** esse card **não aparece no Dashboard**. O número é calculado (`fetchLeadsFinishedRanking`), mas o `DashboardView` não o mostra. A única parte visível do PR é o texto da meta em "Editar metas", que está no ar: "Não conta Recovery nem e-mail automático".
+- **#738, lateral do Power Dialer:** ✅ "Snooze ativo" sumiu. Ficaram "Sem telefone", "Limite diário atingido" e "Total disponível".
+- **#738, X no aviso do ramal:** não conferido. O aviso só surge quando o ramal tem problema, e nessa conta ele não apareceu.
+
+## 6. Limpeza de 22/12
+
+A pedido do usuário, saíram mais 5 pastas de trabalho e os ramos locais delas (cerca de 9 GB). Todas estavam sem nada pendente e com o último commit igual ao do PR mesclado:
+
+| Pasta | PR | Último commit do ramo |
+|---|---|---|
+| `../EnriqueceAI_Pro-governanca-origem` | #741 | `fe2cd0c2` |
+| `../EnriqueceAI_Pro-governanca-exclusao` | #742 | `99e4a205` |
+| `../EnriqueceAI_Pro-webphone-registro` | #743 | `6ef065bc` |
+| `../EnriqueceAI_Pro-discador-cliente` | #744 | `139ca2bb` |
+| `../EnriqueceAI_Pro-sequencia-5s` | #745 | `df783445` |
+
+- `../EnriqueceAI_main` também foi apagada. Tinha reaparecido em 14/12, de novo só com pastas vazias dentro de `supabase/`. Não se sabe o que a recria.
+- O `main` local avançou 5 commits, até `ff13cbd8` (#741 a #745), sem conflito e sem mudança de dependências.
+- **Sobrou:** só a pasta principal, o `main` e os 4 ramos guardados, todos com cópia no GitHub.
+
+## 7. Falta
+
+- **#737:** a janela de medição (até ~14/12) já passou e a medição não foi feita nesta sessão. As rodadas :23/:53 em `net._http_response` devem dar 200, e o job 49 em `cron.job_run_details` não deve ter timeout. Na resposta, `already_linked` deve ser a maioria e `errors` deve ficar em 0.
+- **#712:** decidir se o card "Leads Finalizados" deve entrar no Dashboard. Hoje o número é calculado sem ser mostrado.
+- **#738:** ver o X do aviso com um SDR que esteja com o ramal desconectado ou o microfone bloqueado.
 - **Os 3 ramos guardados (seção 1) e o `feat/cockpit-cartoes-funil` (seção 3):** decidir o destino quando der. Todos têm cópia no GitHub.
 - **As 3 migrations de segurança de 19/10:** decidir quando aplicar. Antes, desligar o BYPASSRLS do `cerebro_reader` no painel do Supabase.
