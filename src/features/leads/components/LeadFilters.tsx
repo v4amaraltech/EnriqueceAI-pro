@@ -67,6 +67,7 @@ export function LeadFilters({ members, cadences, cnaes: _cnaes, leadSourceOption
   const currentCadence = searchParams.get('cadence_id') ?? '';
   const currentCnae = searchParams.get('cnae') ?? '';
   const currentCanal = searchParams.get('canal') ?? '';
+  const currentNoShow = searchParams.get('no_show') ?? '';
   const currentCreatedPeriod = searchParams.get('created_period') ?? '';
   const currentCreatedFrom = searchParams.get('created_from') ?? '';
   const currentCreatedTo = searchParams.get('created_to') ?? '';
@@ -104,6 +105,7 @@ export function LeadFilters({ members, cadences, cnaes: _cnaes, leadSourceOption
   const activeCanal = overrides.canal ?? (currentCanal || ALL_VALUE);
   const activeCadence = overrides.cadence_id ?? (currentCadence || ALL_VALUE);
   const activeAssigned = overrides.assigned_to ?? (currentAssigned || ALL_VALUE);
+  const activeNoShow = overrides.no_show ?? (currentNoShow || ALL_VALUE);
   const activeCreatedFrom = overrides.created_from ?? currentCreatedFrom;
   const activeCreatedTo = overrides.created_to ?? currentCreatedTo;
   // Seletor "Criado em": atalho da URL, ou "Personalizado" quando há de/até
@@ -168,7 +170,7 @@ export function LeadFilters({ members, cadences, cnaes: _cnaes, leadSourceOption
     handleFilterChange(key, value);
   }
 
-  const hasFilters = currentStatus || currentEnrichment || currentPorte || currentUf || currentSource || currentCanal || currentSearch || currentAssigned || currentCadence || currentCnae || currentLoss || currentCreatedPeriod || currentCreatedFrom || currentCreatedTo;
+  const hasFilters = currentStatus || currentEnrichment || currentPorte || currentUf || currentSource || currentCanal || currentSearch || currentAssigned || currentCadence || currentCnae || currentLoss || currentNoShow || currentCreatedPeriod || currentCreatedFrom || currentCreatedTo;
 
   const updateParam = useCallback(
     (key: string, value: string) => {
@@ -394,6 +396,20 @@ export function LeadFilters({ members, cadences, cnaes: _cnaes, leadSourceOption
             </DropdownMenu>
           </div>
         )}
+
+        {/* Reunião: só leads com no-show registrado */}
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-[var(--muted-foreground)]">Reunião</span>
+          <Select value={activeNoShow} onValueChange={(v) => handleFilterChange('no_show', v)}>
+            <SelectTrigger className="w-[130px]">
+              <SelectValue placeholder="Todas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_VALUE}>Todas</SelectItem>
+              <SelectItem value="1">No-show</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
         {/* Responsável */}
         {canFilterByOwner && members && members.length > 0 && (

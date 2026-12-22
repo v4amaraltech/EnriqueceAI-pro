@@ -178,6 +178,13 @@ const createdPeriodFilter = z
   .optional()
   .transform((v) => (v && (CREATED_PERIOD_VALUES as readonly string[]).includes(v) ? (v as CreatedPeriod) : undefined));
 
+// "Reunião › No-show": `?no_show=1` mostra só leads com a marca de no-show
+// (`meeting_no_show_at`). Qualquer outro valor = sem filtro.
+const noShowFilter = z
+  .string()
+  .optional()
+  .transform((v) => (v === '1' ? true : undefined));
+
 export const leadFiltersSchema = z.object({
   created_period: createdPeriodFilter,
   created_from: dateFilter,
@@ -193,6 +200,7 @@ export const leadFiltersSchema = z.object({
   assigned_to: uuidFilter('__unassigned__'),
   cadence_id: uuidFilter('__none__'),
   loss_reason_id: uuidListFilter,
+  no_show: noShowFilter,
   sort_by: z.enum(['created_at', 'updated_at', 'fit_score', 'nome_fantasia', 'status', 'engagement_score']).default('created_at'),
   sort_dir: z.enum(['asc', 'desc']).default('desc'),
   page: z.coerce.number().int().positive().default(1),
