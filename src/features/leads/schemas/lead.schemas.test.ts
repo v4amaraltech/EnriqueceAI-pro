@@ -167,6 +167,15 @@ describe('lead schemas', () => {
       }
     });
 
+    it('no_show=1 liga o filtro de no-show; qualquer outro valor é ignorado', () => {
+      const ligado = leadFiltersSchema.safeParse({ no_show: '1' });
+      const outro = leadFiltersSchema.safeParse({ no_show: 'sim' });
+      const vazio = leadFiltersSchema.safeParse({});
+      expect(ligado.success && ligado.data.no_show).toBe(true);
+      expect(outro.success && outro.data.no_show).toBeUndefined();
+      expect(vazio.success && vazio.data.no_show).toBeUndefined();
+    });
+
     it('should accept valid status filter', () => {
       const result = leadFiltersSchema.safeParse({ status: 'new' });
       expect(result.success).toBe(true);

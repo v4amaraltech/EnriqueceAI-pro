@@ -11,6 +11,24 @@ import { leadFiltersSchema } from '../schemas/lead.schemas';
 import { createdAtRange } from '../utils/created-at-range';
 import { searchClausesForTerm, splitSearchTerms } from '../utils/lead-search';
 
+// A visão leads_no_active_enrollment não tem a coluna meeting_no_show_at. Quando
+// "Sem cadência" e "No-show" vêm juntos, buscamos antes os ids dos no-show (são
+// poucos) e filtramos a visão por eles.
+const NO_MATCH_ID = '00000000-0000-0000-0000-000000000000';
+async function fetchNoShowIds(
+  supabase: Parameters<typeof from>[0],
+  orgId: string,
+): Promise<string[]> {
+  const { data } = (await from(supabase, 'leads')
+    .select('id')
+    .eq('org_id', orgId)
+    .is('deleted_at', null)
+    .not('meeting_no_show_at', 'is', null)
+    .limit(1000)) as { data: Array<{ id: string }> | null };
+  const ids = (data ?? []).map((r) => r.id);
+  return ids.length > 0 ? ids : [NO_MATCH_ID];
+}
+
 export async function fetchLeads(
   rawFilters: Record<string, unknown>,
 ): Promise<ActionResult<LeadListResult>> {
@@ -84,6 +102,12 @@ export async function fetchLeads(
   }
   if (!hasSearch && filters.loss_reason_id && filters.loss_reason_id.length > 0) {
     query = query.in('loss_reason_id', filters.loss_reason_id);
+  }
+  if (!hasSearch && filters.no_show) {
+    query =
+      sourceTable === 'leads_no_active_enrollment'
+        ? query.in('id', await fetchNoShowIds(supabase, orgId))
+        : query.not('meeting_no_show_at', 'is', null);
   }
   // "Criado em" — dias BRT convertidos em cortes ISO UTC (ver createdAtRange)
   const createdRange = hasSearch ? null : createdAtRange(filters);
@@ -251,6 +275,12 @@ export async function fetchFilteredLeadIds(
   }
   if (filters.loss_reason_id && filters.loss_reason_id.length > 0) {
     query = query.in('loss_reason_id', filters.loss_reason_id);
+  }
+  if (filters.no_show) {
+    query =
+      sourceTable === 'leads_no_active_enrollment'
+        ? query.in('id', await fetchNoShowIds(supabase, orgId))
+        : query.not('meeting_no_show_at', 'is', null);
   }
   const createdRange = createdAtRange(filters);
   if (createdRange?.gte) query = query.gte('created_at', createdRange.gte);

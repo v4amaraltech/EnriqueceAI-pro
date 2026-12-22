@@ -35,6 +35,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   if (params.cadence_id) filters.cadence_id = params.cadence_id;
   if (params.canal) filters.canal = params.canal;
   if (params.loss_reason_id) filters.loss_reason_id = params.loss_reason_id;
+  if (params.no_show) filters.no_show = params.no_show;
   if (params.search) filters.search = params.search;
   if (params.created_period) filters.created_period = params.created_period;
   if (params.created_from) filters.created_from = params.created_from;
@@ -44,7 +45,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   if (params.sort_by) filters.sort_by = params.sort_by;
   if (params.sort_dir) filters.sort_dir = params.sort_dir;
 
-  const hasFilters = !!(params.status || params.enrichment_status || params.porte || params.cnae || params.uf || params.lead_source || params.canal || (canFilterByOwner && params.assigned_to) || params.cadence_id || params.loss_reason_id || params.search || params.created_period || params.created_from || params.created_to);
+  const hasFilters = !!(params.status || params.enrichment_status || params.porte || params.cnae || params.uf || params.lead_source || params.canal || (canFilterByOwner && params.assigned_to) || params.cadence_id || params.loss_reason_id || params.no_show || params.search || params.created_period || params.created_from || params.created_to);
 
   // Filter options, counts and members don't depend on the lead page — start
   // them together with fetchLeads instead of waiting for it (they used to run
