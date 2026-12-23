@@ -14,7 +14,7 @@ import { getWhatsAppInstanceByName, updateWhatsAppInstanceByName, eventExists, c
 import { parseInboundMessage, captureInboundReply } from "../_shared/whatsapp-reply.ts";
 import { captureInboundConsent } from "../_shared/consent-capture.ts";
 import { buildEvolutionEventId, isMessageEvent } from "../_shared/evolution-events.ts";
-import { forwardMessageUpsert } from "../_shared/evolution-forward.ts";
+import { forwardMessageUpsert, forwardLabelEvent, isLabelEvent } from "../_shared/evolution-forward.ts";
 serve(async (req)=>{
   // Handle CORS preflight
   const corsResponse = handleCors(req);
@@ -40,6 +40,23 @@ serve(async (req)=>{
       return errorResponse("Missing event or instance in payload", 400);
     }
     console.log(`Received webhook: ${event} for instance: ${instanceName}`);
+    // Eventos de etiqueta (LABELS_ASSOCIATION / LABELS_EDIT): repassa antes da
+    // deduplicação por date_time e sem gravar em provider_events, para não perder
+    // rajadas no mesmo segundo nem poluir a tabela de eventos do app.
+    if (typeof event === "string" && isLabelEvent(event)) {
+      const labelForward = forwardLabelEvent(payload, {
+        url: Deno.env.get("EVOLUTION_LABELS_FORWARD_URL"),
+        instances: Deno.env.get("EVOLUTION_LABELS_FORWARD_INSTANCES"),
+        secret: Deno.env.get("EVOLUTION_LABELS_FORWARD_SECRET"),
+      });
+      if (labelForward) (globalThis as any).EdgeRuntime?.waitUntil(labelForward);
+      return jsonResponse({
+        received: true,
+        event,
+        instance: instanceName,
+        forwarded: Boolean(labelForward),
+      });
+    }
     // Buscar instância no banco
     const instance = await getWhatsAppInstanceByName(instanceName);
     if (!instance) {
