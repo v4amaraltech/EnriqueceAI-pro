@@ -2,7 +2,13 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { createServerClient } from '@supabase/ssr';
 
-import { getAllowedAppOrigins, getAppUrl } from '@/lib/utils/app-url';
+import {
+  CANONICAL_APP_HOST,
+  getAllowedAppOrigins,
+  getAppUrl,
+  getRequestPublicHost,
+  isLegacyPageHost,
+} from '@/lib/utils/app-url';
 
 const PUBLIC_ROUTES = ['/login', '/signup', '/forgot-password', '/setup-password', '/demo', '/demo/call-workspace'];
 const PUBLIC_PREFIXES = ['/feedback/', '/CL0/', '/docs/', '/unsubscribe/', '/conectar-agenda/'];
@@ -33,6 +39,38 @@ function hasPrivilegedBearer(request: NextRequest): boolean {
   // CRON_SECRET may hold a comma-separated list (rotation).
   const cronTokens = (process.env.CRON_SECRET ?? '').split(',').map((t) => t.trim()).filter(Boolean);
   return cronTokens.some((t) => safeEqual(token, t));
+}
+
+/**
+ * Temporary (307) page redirect from legacy app hosts → canonical app URL.
+ * Skips /api (case-insensitive, covers /API/v2/callback), and non-GET/HEAD.
+ * Uses x-forwarded-host behind Coolify/Cloudflare; only fires when
+ * NEXT_PUBLIC_APP_URL is already the new host; never open-redirects.
+ */
+function redirectLegacyPageHost(request: NextRequest): NextResponse | null {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+
+  const pathname = request.nextUrl.pathname;
+  const pathLower = pathname.toLowerCase();
+  if (pathLower === '/api' || pathLower.startsWith('/api/')) return null;
+
+  let appUrl: URL;
+  try {
+    appUrl = new URL(getAppUrl());
+  } catch {
+    return null;
+  }
+  // Only redirect once the configured app URL is the new canonical host.
+  if (appUrl.hostname !== CANONICAL_APP_HOST) return null;
+
+  const publicHost = getRequestPublicHost(request.headers);
+  if (!publicHost || publicHost === appUrl.hostname) return null;
+  if (!isLegacyPageHost(publicHost)) return null;
+
+  const target = new URL(`${pathname}${request.nextUrl.search}`, appUrl.origin);
+  if (target.origin !== appUrl.origin) return null;
+
+  return NextResponse.redirect(target, 307);
 }
 
 /**
@@ -70,6 +108,10 @@ function isSameOriginRequest(request: NextRequest): boolean {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Legacy host → canonical host for browser pages only (reversible 307).
+  const legacyRedirect = redirectLegacyPageHost(request);
+  if (legacyRedirect) return legacyRedirect;
 
   // Default-DENY gate for privileged API prefixes (/api/admin, /api/workers):
   // require a valid service-role or cron-secret Bearer at the edge. Bearer/
