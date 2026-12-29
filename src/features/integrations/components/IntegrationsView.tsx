@@ -543,6 +543,19 @@ export function IntegrationsView({ gmail, whatsapp, crmConnections, calendar, ap
                     {connection ? (
                       isManager && (
                         <>
+                          {/* OAuth reconnect without Desconectar — keeps mapping,
+                              pipeline/stage defaults and sync logs. Cancelled
+                              OAuth leaves the current connection untouched. */}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-[var(--muted-foreground)] dark:text-[var(--foreground)]"
+                            onClick={() => handleConnectCrm(provider.id)}
+                            disabled={activeCrmAction === provider.id}
+                          >
+                            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                            {activeCrmAction === provider.id ? 'Reconectando...' : 'Reconectar'}
+                          </Button>
                           <Button
                             variant="ghost"
                             size="sm"

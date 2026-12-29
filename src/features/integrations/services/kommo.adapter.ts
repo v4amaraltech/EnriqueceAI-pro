@@ -5,7 +5,7 @@ import type {
   CrmFieldOption,
   CrmProvider,
 } from '../types/crm';
-import { getAppUrl } from '@/lib/utils/app-url';
+import { kommoRefreshRedirectUri } from './kommo-oauth';
 
 import { crmFetch } from './crm-http';
 
@@ -222,14 +222,9 @@ export class KommoAdapter implements CRMAdapter {
       throw new Error('No subdomain available for Kommo token refresh');
     }
 
-    // Prefer the URI stored at connect time, then an explicit cutover override,
-    // then the current app URL. Existing connections (pre-cutover) without a
-    // stored URI should set KOMMO_REDIRECT_URI to the old callback until
-    // operators reconnect, or reconnect after registering the new URI in Kommo.
-    const redirectUri =
-      credentials.redirect_uri ||
-      process.env.KOMMO_REDIRECT_URI ||
-      `${getAppUrl().replace(/\/$/, '')}/api/auth/callback/kommo`;
+    // Authorize uses the app URL; refresh may still need the old URI via
+    // credentials.redirect_uri or KOMMO_REDIRECT_URI until reconnect.
+    const redirectUri = kommoRefreshRedirectUri(credentials);
 
     const response = await fetch(
       `${kommoBaseUrl(subdomain).origin}/oauth2/access_token`,

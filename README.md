@@ -61,7 +61,7 @@ pnpm dev
 | `NEXT_PUBLIC_APP_URL` | URL da aplicação (prod: `https://enriqueceai.v4companyamaral.com`) |
 | `GOOGLE_REDIRECT_URI` | Redirect OAuth do Gmail (deve bater com o host do app) |
 | `PLATFORM_EMAIL_FROM` | Remetente Resend da plataforma (opcional; default `EnriqueceAI <noreply@v4companyamaral.com>`) |
-| `KOMMO_REDIRECT_URI` | Override do redirect Kommo no refresh/authorize durante cutover de host (opcional) |
+| `KOMMO_REDIRECT_URI` | Só no *refresh* de tokens Kommo pré-cutover (callback antigo). Authorize usa `NEXT_PUBLIC_APP_URL`. Remover após Reconectar |
 | `SENTRY_DSN` | DSN do Sentry (server) |
 | `NEXT_PUBLIC_SENTRY_DSN` | DSN do Sentry (client) |
 
