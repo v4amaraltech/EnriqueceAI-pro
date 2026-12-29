@@ -1,6 +1,27 @@
 import { Resend } from 'resend';
 
-const FROM_EMAIL = 'EnriqueceAI <noreply@enriqueceai.com.br>';
+const DISPLAY_NAME = 'EnriqueceAI';
+const DEFAULT_FROM_ADDRESS = 'noreply@v4companyamaral.com';
+
+/**
+ * Platform sender for Resend. Override with PLATFORM_EMAIL_FROM
+ * (full `Name <addr@domain>` or bare address). Display name stays EnriqueceAI
+ * when only an address is provided.
+ */
+export function getPlatformFromEmail(): string {
+  const raw = process.env.PLATFORM_EMAIL_FROM?.trim();
+  if (raw) {
+    return raw.includes('<') ? raw : `${DISPLAY_NAME} <${raw}>`;
+  }
+  return `${DISPLAY_NAME} <${DEFAULT_FROM_ADDRESS}>`;
+}
+
+/** Domain used in synthetic Message-IDs when the sender address has none. */
+export function getPlatformEmailDomain(): string {
+  const from = getPlatformFromEmail();
+  const match = from.match(/@([^>\s]+)/);
+  return match?.[1] ?? 'v4companyamaral.com';
+}
 
 function getResend() {
   const apiKey = process.env.RESEND_API_KEY;
@@ -15,14 +36,14 @@ interface SendPlatformEmailParams {
 }
 
 /**
- * Send email from the platform address (noreply@enriqueceai.com.br) via Resend.
- * Use this for system notifications, feedback emails, and other platform communications.
- * Does NOT depend on user's Gmail connection.
+ * Send email from the platform address (noreply@v4companyamaral.com by default)
+ * via Resend. Use this for system notifications, feedback emails, and other
+ * platform communications. Does NOT depend on user's Gmail connection.
  */
 export async function sendPlatformEmail(params: SendPlatformEmailParams): Promise<{ success: boolean; error?: string }> {
   try {
     const { error } = await getResend().emails.send({
-      from: FROM_EMAIL,
+      from: getPlatformFromEmail(),
       to: params.to,
       subject: params.subject,
       html: params.html,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { sanitizeRedirect } from './safe-redirect';
 
-const APP = 'https://app.enriqueceai.com.br';
+const APP = 'https://enriqueceai.v4companyamaral.com';
 
 describe('sanitizeRedirect', () => {
   it('mantém os destinos usados hoje', () => {

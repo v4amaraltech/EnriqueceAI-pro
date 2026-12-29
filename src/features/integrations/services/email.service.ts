@@ -126,7 +126,7 @@ function htmlToPlainText(html: string): string {
  *  this on send anyway, but having one upfront lets us persist a stable ID
  *  on the interaction record before the API call returns. */
 function generateMessageId(fromAddress: string): string {
-  const domain = fromAddress.split('@')[1] ?? 'enriqueceai.com.br';
+  const domain = fromAddress.split('@')[1] ?? 'v4companyamaral.com';
   const random = `${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 12)}`;
   return `<${random}@${domain}>`;
 }

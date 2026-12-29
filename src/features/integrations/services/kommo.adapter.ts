@@ -206,6 +206,9 @@ export class KommoAdapter implements CRMAdapter {
         Date.now() + tokens.expires_in * 1000,
       ).toISOString(),
       subdomain: cleanSubdomain,
+      // Persist the redirect_uri used at exchange — Kommo requires the same
+      // value on refresh_token grants. Survives NEXT_PUBLIC_APP_URL changes.
+      redirect_uri: redirectUri,
     };
   }
 
@@ -219,6 +222,15 @@ export class KommoAdapter implements CRMAdapter {
       throw new Error('No subdomain available for Kommo token refresh');
     }
 
+    // Prefer the URI stored at connect time, then an explicit cutover override,
+    // then the current app URL. Existing connections (pre-cutover) without a
+    // stored URI should set KOMMO_REDIRECT_URI to the old callback until
+    // operators reconnect, or reconnect after registering the new URI in Kommo.
+    const redirectUri =
+      credentials.redirect_uri ||
+      process.env.KOMMO_REDIRECT_URI ||
+      `${getAppUrl().replace(/\/$/, '')}/api/auth/callback/kommo`;
+
     const response = await fetch(
       `${kommoBaseUrl(subdomain).origin}/oauth2/access_token`,
       {
@@ -229,7 +241,7 @@ export class KommoAdapter implements CRMAdapter {
           client_secret: KOMMO_CLIENT_SECRET,
           grant_type: 'refresh_token',
           refresh_token: credentials.refresh_token,
-          redirect_uri: `${getAppUrl()}/api/auth/callback/kommo`,
+          redirect_uri: redirectUri,
         }),
       },
     );
@@ -247,6 +259,7 @@ export class KommoAdapter implements CRMAdapter {
       token_expires_at: new Date(
         Date.now() + tokens.expires_in * 1000,
       ).toISOString(),
+      redirect_uri: credentials.redirect_uri ?? redirectUri,
     };
   }
 

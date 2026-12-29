@@ -136,7 +136,7 @@ export async function POST(request: Request) {
   const inReplyTo = threadId && typeof meta.rfc_message_id === 'string' ? meta.rfc_message_id : undefined;
 
   // Intenção antes do envio (no máximo um e-mail por passo)
-  const domain = caixa.email_address.split('@')[1] ?? 'enriqueceai.com.br';
+  const domain = caixa.email_address.split('@')[1] ?? 'v4companyamaral.com';
   const rfcMessageId = `<bdr-${randomUUID()}@${domain}>`;
   const [inicio] = await callRpc<Array<{ estado: string; rfc_message_id: string | null }>>(supabase, 'begin_email_step', {
     p_org_id: auth.orgId, p_execution_id: executionId, p_rfc_message_id: rfcMessageId,

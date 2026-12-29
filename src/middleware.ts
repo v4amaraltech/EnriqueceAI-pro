@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { createServerClient } from '@supabase/ssr';
 
-import { getAppUrl } from '@/lib/utils/app-url';
+import { getAllowedAppOrigins, getAppUrl } from '@/lib/utils/app-url';
 
 const PUBLIC_ROUTES = ['/login', '/signup', '/forgot-password', '/setup-password', '/demo', '/demo/call-workspace'];
 const PUBLIC_PREFIXES = ['/feedback/', '/CL0/', '/docs/', '/unsubscribe/', '/conectar-agenda/'];
@@ -43,6 +43,7 @@ function hasPrivilegedBearer(request: NextRequest): boolean {
  * handled earlier.
  */
 function isSameOriginRequest(request: NextRequest): boolean {
+  const allowedOrigins = getAllowedAppOrigins();
   const allowedOrigin = new URL(getAppUrl()).origin;
   const requestOrigin = `${request.nextUrl.protocol}//${request.nextUrl.host}`;
   const isAllowed = (value: string | null): boolean => {
@@ -54,7 +55,14 @@ function isSameOriginRequest(request: NextRequest): boolean {
       return false;
     }
     const isVercelPreview = /^https:\/\/enriqueceai-[a-z0-9]+-v4company-amaral\.vercel\.app$/.test(candidate);
-    return candidate === allowedOrigin || candidate === requestOrigin || isVercelPreview;
+    // Explicit transition hosts (old + new) so CSRF still passes while both
+    // Coolify hostnames point at the same container. Fixed set — not a wildcard.
+    return (
+      candidate === allowedOrigin ||
+      candidate === requestOrigin ||
+      allowedOrigins.has(candidate) ||
+      isVercelPreview
+    );
   };
   const origin = request.headers.get('origin');
   return origin ? isAllowed(origin) : isAllowed(request.headers.get('referer'));

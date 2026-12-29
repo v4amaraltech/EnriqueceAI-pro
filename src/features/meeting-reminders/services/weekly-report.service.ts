@@ -11,7 +11,7 @@
  *  - exposição ao lembrete = lead com linha `status='sent'` em `meeting_reminder_log`.
  *  - origem: lead_source Blackbox/Leadbroker = inbound; Outbound = outbound.
  *
- * O envio usa `sendPlatformEmail` (Resend, noreply@enriqueceai.com.br) — NÃO
+ * O envio usa `sendPlatformEmail` (Resend, noreply@v4companyamaral.com) — NÃO
  * depende do Gmail de nenhum SDR. Não escreve em `leads`/`interactions` (só lê).
  */
 import type { ActionResult } from '@/lib/actions/action-result';

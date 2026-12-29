@@ -26,7 +26,13 @@ import { listCustomFields } from '@/features/settings-prospecting/actions/custom
 import { getAppUrl } from '@/lib/utils/app-url';
 
 function getCrmRedirectUri(provider: CrmProvider): string {
-  const baseUrl = getAppUrl();
+  // During the app-host cutover, Kommo may still require the redirect_uri that
+  // was registered in the Kommo integration (often the old host). Prefer the
+  // explicit override so authorize + exchange + refresh stay consistent.
+  if (provider === 'kommo' && process.env.KOMMO_REDIRECT_URI) {
+    return process.env.KOMMO_REDIRECT_URI;
+  }
+  const baseUrl = getAppUrl().replace(/\/$/, '');
   // Pipedrive forces private apps to use /API/v2/callback
   if (provider === 'pipedrive') {
     return `${baseUrl}/API/v2/callback`;

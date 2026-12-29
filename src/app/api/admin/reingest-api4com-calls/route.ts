@@ -22,8 +22,7 @@ export const maxDuration = 300;
  * Hard cap: 1440h (60d) — same as the reconcile worker's MAX_WINDOW_HOURS.
  *
  * Auth: x-service-role header. Run with:
- *   curl -X POST https://app.enriqueceai.com.br/api/admin/reingest-api4com-calls \
- *     -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+ *   curl -X POST https://enriqueceai.v4companyamaral.com/api/admin/reingest-api4com-calls \ *     -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
  *     -H "Content-Type: application/json" \
  *     -d '{"windowHours": 1080}'  # 45 days, covers Apr+May 2026
  */

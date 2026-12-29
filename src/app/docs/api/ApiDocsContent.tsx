@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
-// Base URL de produção — mesma usada nos exemplos da plataforma.
-const BASE_URL = 'https://app.enriqueceai.com.br';
+import { getAppUrl } from '@/lib/utils/app-url';
+
+// Base URL de produção — segue NEXT_PUBLIC_APP_URL (default: host atual).
+const BASE_URL = getAppUrl().replace(/\/$/, '');
 
 interface NavItem {
   id: string;
