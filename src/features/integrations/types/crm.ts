@@ -64,6 +64,8 @@ export interface CrmCredentials {
   portal_id?: string; // HubSpot portal ID
   api_key?: string; // Alternative auth (Pipedrive api_domain, RD Station token)
   subdomain?: string; // Kommo account subdomain
+  /** OAuth redirect_uri used at authorize/exchange — Kommo requires the same value on refresh. */
+  redirect_uri?: string;
 }
 
 // Field mapping: EnriqueceAI field name -> CRM field name

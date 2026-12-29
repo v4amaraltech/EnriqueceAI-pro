@@ -6,6 +6,7 @@ import type { ActionResult } from '@/lib/actions/action-result';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { from } from '@/lib/supabase/from';
+import { getAppUrl } from '@/lib/utils/app-url';
 import { EmailService } from '@/features/integrations/services/email.service';
 
 interface DailyMetrics {
@@ -181,7 +182,7 @@ function buildSummaryHtml(orgName: string, metrics: DailyMetrics, dateStr: strin
   </div>
 
   <div style="padding: 16px 0; border-top: 1px solid #e5e7eb; text-align: center;">
-    <a href="${process.env.NEXT_PUBLIC_APP_URL ?? 'https://app.enriqueceai.com.br'}/cadences"
+    <a href="${getAppUrl().replace(/\/$/, '')}/cadences"
        style="display: inline-block; padding: 10px 24px; background: #1a1a1a; color: #fff; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 500;">
       Ver cadências
     </a>

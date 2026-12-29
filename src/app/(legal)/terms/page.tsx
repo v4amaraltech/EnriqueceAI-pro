@@ -21,7 +21,7 @@ export default function TermsPage() {
       <ul>
         <li>
           <strong>Plataforma</strong>: o software Enriquece AI, acessivel via web em
-          app.enriqueceai.com.br
+          enriqueceai.v4companyamaral.com
         </li>
         <li>
           <strong>Usuario</strong>: pessoa fisica que acessa e utiliza a Plataforma

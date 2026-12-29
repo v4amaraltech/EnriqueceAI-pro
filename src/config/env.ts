@@ -4,6 +4,8 @@ const envSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+  // Local default; production Coolify sets the live host. getAppUrl() also
+  // falls back to https://enriqueceai.v4companyamaral.com when NODE_ENV=production.
   NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
   HUBSPOT_CLIENT_ID: z.string().min(1).optional(),
@@ -59,6 +61,14 @@ const envSchema = z.object({
   WHATSAPP_APP_SECRET: z.string().min(1).optional(),
   APOLLO_WEBHOOK_SECRET: z.string().min(1).optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
+  /** Override platform Resend sender (`Name <addr>` or bare address). Default: EnriqueceAI <noreply@v4companyamaral.com>. */
+  PLATFORM_EMAIL_FROM: z.string().min(1).optional(),
+  /**
+   * Kommo OAuth redirect_uri used on token refresh when credentials were issued
+   * before redirect_uri was persisted. Set to the OLD callback during cutover
+   * if existing Kommo connections must keep refreshing without reconnect.
+   */
+  KOMMO_REDIRECT_URI: z.string().url().optional(),
   GOOGLE_CLIENT_ID: z.string().min(1).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
   // WhatsApp-native dialer voice microservice (Epic 7). Server-only — the API

@@ -80,4 +80,24 @@ describe('middleware — CSRF hardening (D2)', () => {
     );
     expect(res.status).not.toBe(403);
   });
+
+  it('accepts the old production Origin during the host cutover', async () => {
+    const res = await middleware(
+      req('/dashboard', {
+        method: 'POST',
+        headers: { origin: 'https://app.enriqueceai.com.br' },
+      }),
+    );
+    expect(res.status).not.toBe(403);
+  });
+
+  it('accepts the new production Origin during the host cutover', async () => {
+    const res = await middleware(
+      req('/dashboard', {
+        method: 'POST',
+        headers: { origin: 'https://enriqueceai.v4companyamaral.com' },
+      }),
+    );
+    expect(res.status).not.toBe(403);
+  });
 });

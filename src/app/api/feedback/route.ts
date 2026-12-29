@@ -4,6 +4,7 @@ import { onMeetingEnded, onMeetingNoShow } from '@/features/anti-no-show/engine'
 import { resolveUserEmails } from '@/lib/auth/user-directory';
 import { from } from '@/lib/supabase/from';
 import { sendPlatformEmail } from '@/lib/email/platform-email';
+import { getAppUrl } from '@/lib/utils/app-url';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { createNotification, createNotificationsForOrgMembers } from '@/features/notifications/services/notification.service';
 import { pushConfirmedMeetingToCrm } from '@/features/leads/services/crm-push.service';
@@ -56,7 +57,7 @@ const RESULT_BADGE: Record<string, { bg: string; fg: string }> = {
   disqualified: { bg: '#e5e7eb', fg: '#374151' },
 };
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'https://app.enriqueceai.com.br';
+const APP_URL = getAppUrl().replace(/\/$/, '');
 
 /** Escapa texto livre (ex.: observações do closer) antes de injetar no HTML. */
 function escapeHtml(s: string): string {

@@ -150,4 +150,47 @@ describe('KommoAdapter.exchangeCode (validação de subdomínio)', () => {
     ).rejects.toThrow();
     expect(mockFetch).not.toHaveBeenCalled();
   });
+
+  it('exchangeCode persiste redirect_uri nas credenciais', async () => {
+    mockFetch.mockResolvedValue(
+      okJson({ access_token: 'a', refresh_token: 'r', expires_in: 3600 }),
+    );
+    const creds = await new KommoAdapter().exchangeCode(
+      'CODE',
+      'https://app.enriqueceai.com.br/api/auth/callback/kommo',
+      'conta.kommo.com',
+    );
+    expect(creds.redirect_uri).toBe('https://app.enriqueceai.com.br/api/auth/callback/kommo');
+  });
+
+  it('refreshToken reusa redirect_uri persistido (sobrevive mudança de NEXT_PUBLIC_APP_URL)', async () => {
+    process.env.NEXT_PUBLIC_APP_URL = 'https://enriqueceai.v4companyamaral.com';
+    mockFetch.mockResolvedValue(
+      okJson({ access_token: 'a2', refresh_token: 'r2', expires_in: 3600 }),
+    );
+    await new KommoAdapter().refreshToken({
+      access_token: 'a',
+      refresh_token: 'r',
+      subdomain: 'conta',
+      redirect_uri: 'https://app.enriqueceai.com.br/api/auth/callback/kommo',
+    });
+    const body = JSON.parse(mockFetch.mock.calls[0]![1].body as string) as { redirect_uri: string };
+    expect(body.redirect_uri).toBe('https://app.enriqueceai.com.br/api/auth/callback/kommo');
+  });
+
+  it('refreshToken usa KOMMO_REDIRECT_URI quando credenciais antigas não têm redirect_uri', async () => {
+    process.env.KOMMO_REDIRECT_URI = 'https://app.enriqueceai.com.br/api/auth/callback/kommo';
+    process.env.NEXT_PUBLIC_APP_URL = 'https://enriqueceai.v4companyamaral.com';
+    mockFetch.mockResolvedValue(
+      okJson({ access_token: 'a2', refresh_token: 'r2', expires_in: 3600 }),
+    );
+    await new KommoAdapter().refreshToken({
+      access_token: 'a',
+      refresh_token: 'r',
+      subdomain: 'conta',
+    });
+    const body = JSON.parse(mockFetch.mock.calls[0]![1].body as string) as { redirect_uri: string };
+    expect(body.redirect_uri).toBe('https://app.enriqueceai.com.br/api/auth/callback/kommo');
+    delete process.env.KOMMO_REDIRECT_URI;
+  });
 });

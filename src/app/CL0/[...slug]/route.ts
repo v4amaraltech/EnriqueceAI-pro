@@ -1,19 +1,14 @@
 import { NextResponse } from 'next/server';
 
-import { getAppUrl } from '@/lib/utils/app-url';
+import { getAppUrl, isAllowedAppHost } from '@/lib/utils/app-url';
 
 // Corporate inboxes rewrite outbound links into `/CL0/<encoded-url>/<id>/<hash>`
 // (SendGrid/MailGun-style click tracking). This hits feedback links and also
 // Supabase auth emails (password reset, invites). Decode the wrapped URL,
 // sanity-check the host, and redirect to the intended destination.
 
-const ALLOWED_HOSTS = new Set([
-  'app.enriqueceai.com.br',
-  'enriqueceai.com.br',
-]);
-
 function isAllowedRedirectHost(host: string): boolean {
-  return ALLOWED_HOSTS.has(host) || host.endsWith('.supabase.co');
+  return isAllowedAppHost(host) || host.endsWith('.supabase.co');
 }
 
 function safeFallback(): NextResponse {

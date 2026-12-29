@@ -58,7 +58,10 @@ pnpm dev
 | `NEXT_PUBLIC_SUPABASE_URL` | URL do Supabase |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Chave anônima do Supabase |
 | `SUPABASE_SERVICE_ROLE_KEY` | Chave de service role (server-side only) |
-| `NEXT_PUBLIC_APP_URL` | URL da aplicação |
+| `NEXT_PUBLIC_APP_URL` | URL da aplicação (prod: `https://enriqueceai.v4companyamaral.com`) |
+| `GOOGLE_REDIRECT_URI` | Redirect OAuth do Gmail (deve bater com o host do app) |
+| `PLATFORM_EMAIL_FROM` | Remetente Resend da plataforma (opcional; default `EnriqueceAI <noreply@v4companyamaral.com>`) |
+| `KOMMO_REDIRECT_URI` | Override do redirect Kommo no refresh/authorize durante cutover de host (opcional) |
 | `SENTRY_DSN` | DSN do Sentry (server) |
 | `NEXT_PUBLIC_SENTRY_DSN` | DSN do Sentry (client) |
 

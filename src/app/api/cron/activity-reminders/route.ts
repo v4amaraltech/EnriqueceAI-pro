@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { verifyCronSecret } from '@/lib/auth/verify-cron-secret';
 import { parseBrtDateTime } from '@/lib/utils/brt-date';
+import { getAppUrl } from '@/lib/utils/app-url';
 import { from } from '@/lib/supabase/from';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 import { createNotification } from '@/features/notifications/services/notification.service';
@@ -324,7 +325,7 @@ export async function POST(request: Request) {
           '',
           ...lines,
           '',
-          '👉 Acesse: https://app.enriqueceai.com.br/atividades',
+          `👉 Acesse: ${getAppUrl().replace(/\/$/, '')}/atividades`,
         ].join('\n');
 
         // Send via Evolution — the org's default instance picks itself

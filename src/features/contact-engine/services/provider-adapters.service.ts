@@ -5,6 +5,7 @@ import { recordLeadMessage } from '@/features/lead-messages/record';
 import { EmailService, refreshAccessToken, type GmailConnection } from '@/features/integrations/services/email.service';
 import { EvolutionWhatsAppService } from '@/features/integrations/services/whatsapp-evolution.service';
 import { WhatsAppService } from '@/features/integrations/services/whatsapp.service';
+import { getPlatformEmailDomain } from '@/lib/email/platform-email';
 import { decrypt } from '@/lib/security/encryption';
 import { from } from '@/lib/supabase/from';
 import { createServiceRoleClient } from '@/lib/supabase/service';
@@ -184,9 +185,8 @@ export function createEvolutionAdapter(deps: EvolutionAdapterDeps = {}): Provide
 
 /** Message-ID deterministico por entrada: permite consultar o Gmail depois de um timeout. */
 export function rfcMessageIdForOutbox(outboxId: string): string {
-  return `<outbox.${outboxId}@enriqueceai.com.br>`;
+  return `<outbox.${outboxId}@${getPlatformEmailDomain()}>`;
 }
-
 export interface EmailAdapterDeps {
   db?: () => Db;
   sendEmail?: typeof EmailService.sendEmail;
