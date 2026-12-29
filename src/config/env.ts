@@ -64,9 +64,10 @@ const envSchema = z.object({
   /** Override platform Resend sender (`Name <addr>` or bare address). Default: EnriqueceAI <noreply@v4companyamaral.com>. */
   PLATFORM_EMAIL_FROM: z.string().min(1).optional(),
   /**
-   * Kommo OAuth redirect_uri used on token refresh when credentials were issued
-   * before redirect_uri was persisted. Set to the OLD callback during cutover
-   * if existing Kommo connections must keep refreshing without reconnect.
+   * Kommo redirect_uri for token *refresh* only when credentials lack a stored
+   * URI (pre-cutover). Does NOT affect authorize/exchange (those use
+   * NEXT_PUBLIC_APP_URL). Keep as the old callback until managers Reconectar;
+   * then remove.
    */
   KOMMO_REDIRECT_URI: z.string().url().optional(),
   GOOGLE_CLIENT_ID: z.string().min(1).optional(),

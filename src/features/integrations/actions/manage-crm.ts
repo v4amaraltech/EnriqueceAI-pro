@@ -5,13 +5,15 @@ import { handleQueryError } from '@/lib/actions/handle-error';
 import { logAudit } from '@/lib/audit/audit-log';
 import { getAuthOrgIdResult, getManagerOrgId } from '@/lib/auth/get-org-id';
 
-import { encryptJson } from '@/lib/security/encryption';
+import { decryptJson, encryptJson } from '@/lib/security/encryption';
 import { issueOAuthState } from '@/lib/security/oauth-state';
 import { from } from '@/lib/supabase/from';
+import { getAppUrl } from '@/lib/utils/app-url';
 
 import type {
   CrmConnectionRow,
   CrmConnectionSafe,
+  CrmCredentials,
   CrmFieldOption,
   CrmProvider,
   CrmSyncLogRow,
@@ -23,14 +25,17 @@ import { CrmSyncService } from '../services/crm-sync.service';
 import { ensureFreshCredentials } from '../services/crm-token';
 import { APP_LEAD_FIELDS } from '../constants/crm-fields';
 import { listCustomFields } from '@/features/settings-prospecting/actions/custom-fields-crud';
-import { getAppUrl } from '@/lib/utils/app-url';
+import { kommoAccountMismatch, kommoAuthorizeRedirectUri } from '../services/kommo-oauth';
 
+/**
+ * Redirect URI for OAuth authorize + code exchange.
+ * Kommo: always the configured app URL (new host). KOMMO_REDIRECT_URI is for
+ * token *refresh* of legacy connections only — never for authorize, so the
+ * state cookie (host-only on the new host) matches the callback host.
+ */
 function getCrmRedirectUri(provider: CrmProvider): string {
-  // During the app-host cutover, Kommo may still require the redirect_uri that
-  // was registered in the Kommo integration (often the old host). Prefer the
-  // explicit override so authorize + exchange + refresh stay consistent.
-  if (provider === 'kommo' && process.env.KOMMO_REDIRECT_URI) {
-    return process.env.KOMMO_REDIRECT_URI;
+  if (provider === 'kommo') {
+    return kommoAuthorizeRedirectUri();
   }
   const baseUrl = getAppUrl().replace(/\/$/, '');
   // Pipedrive forces private apps to use /API/v2/callback
@@ -88,27 +93,67 @@ export async function handleCrmCallback(
       return { success: false, error: 'Não foi possível validar a conexão com o CRM' };
     }
 
-    // Preserve existing field mapping on reconnect, use defaults only for new connections
+    // Load existing row (if any) before writing. Reconnect must keep mapping,
+    // default pipeline/stage/responsible, sync timestamps and sync logs.
     const { data: existingConn } = (await from(supabase, 'crm_connections')
-      .select('field_mapping')
+      .select('id, field_mapping, credentials_encrypted')
       .eq('org_id', orgId)
       .eq('crm_provider', provider)
-      .maybeSingle()) as { data: { field_mapping: FieldMapping | null } | null };
+      .maybeSingle()) as {
+      data: {
+        id: string;
+        field_mapping: FieldMapping | null;
+        credentials_encrypted: string;
+      } | null;
+    };
 
-    const fieldMapping = existingConn?.field_mapping ?? DEFAULT_FIELD_MAPPINGS[provider];
+    if (existingConn) {
+      if (provider === 'kommo') {
+        let existingCreds: CrmCredentials;
+        try {
+          existingCreds = decryptJson<CrmCredentials>(existingConn.credentials_encrypted);
+        } catch {
+          return {
+            success: false,
+            error: 'Não foi possível ler a conexão Kommo atual. Tente novamente ou desconecte manualmente.',
+          };
+        }
+        if (kommoAccountMismatch(existingCreds.subdomain, credentials.subdomain)) {
+          return {
+            success: false,
+            error:
+              'A conta Kommo autorizada é diferente da conexão atual. Desconecte antes de ligar outra conta.',
+          };
+        }
+      }
 
-    // Upsert connection
-    const { data, error } = (await from(supabase, 'crm_connections')
-      .upsert(
-        {
-          org_id: orgId,
-          crm_provider: provider,
+      // Credentials-only update — leaves field_mapping, default_pipeline_id,
+      // default_stage_id, default_responsible_user_id, last_sync_at and sync
+      // logs intact. Failed/cancelled OAuth never reaches here (Reconectar
+      // does not delete the row).
+      const { data, error } = (await from(supabase, 'crm_connections')
+        .update({
           credentials_encrypted: encryptJson(credentials),
-          field_mapping: fieldMapping,
           status: 'connected',
-        } as Record<string, unknown>,
-        { onConflict: 'org_id,crm_provider' },
-      )
+          updated_at: new Date().toISOString(),
+        } as Record<string, unknown>)
+        .eq('id', existingConn.id)
+        .select('id, crm_provider, field_mapping, status, last_sync_at, created_at, updated_at')
+        .single()) as { data: CrmConnectionSafe | null; error: { message: string } | null };
+
+      const qErr = handleQueryError(error, 'Erro ao atualizar conexão CRM', 'crm');
+      if (qErr || !data) return qErr ?? { success: false, error: 'Erro ao atualizar conexão CRM' };
+      return { success: true, data };
+    }
+
+    const { data, error } = (await from(supabase, 'crm_connections')
+      .insert({
+        org_id: orgId,
+        crm_provider: provider,
+        credentials_encrypted: encryptJson(credentials),
+        field_mapping: DEFAULT_FIELD_MAPPINGS[provider],
+        status: 'connected',
+      } as Record<string, unknown>)
       .select('id, crm_provider, field_mapping, status, last_sync_at, created_at, updated_at')
       .single()) as { data: CrmConnectionSafe | null; error: { message: string } | null };
 

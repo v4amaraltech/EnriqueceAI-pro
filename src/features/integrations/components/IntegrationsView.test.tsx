@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Api4ComConnectionSafe, Api4ComOrgOverview, CalendarConnectionSafe, GmailConnectionSafe, WhatsAppConnectionSafe } from '../types';
+import type { Api4ComConnectionSafe, Api4ComOrgOverview, CalendarConnectionSafe, CrmConnectionSafe, GmailConnectionSafe, WhatsAppConnectionSafe } from '../types';
 import { IntegrationsView } from './IntegrationsView';
 
 vi.mock('next/navigation', () => ({
@@ -125,6 +125,16 @@ const api4comConnected: Api4ComConnectionSafe = {
   has_sip_password: false,
   org_managed: false,
   status: 'connected',
+  created_at: '2026-02-15T10:00:00Z',
+  updated_at: '2026-02-15T10:00:00Z',
+};
+
+const kommoConnected: CrmConnectionSafe = {
+  id: 'crm-kommo-1',
+  crm_provider: 'kommo',
+  field_mapping: { leads: { email: 'EMAIL' } },
+  status: 'connected',
+  last_sync_at: '2026-12-01T10:00:00Z',
   created_at: '2026-02-15T10:00:00Z',
   updated_at: '2026-02-15T10:00:00Z',
 };
@@ -255,6 +265,22 @@ describe('IntegrationsView', () => {
     render(<IntegrationsView {...defaultProps} />);
     // All connect buttons use generic "Conectar" label
     expect(screen.getAllByText('Conectar').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('shows Reconectar next to Desconectar for a connected Kommo without requiring disconnect', async () => {
+    const { getCrmAuthUrl } = await import('../actions/manage-crm');
+    vi.mocked(getCrmAuthUrl).mockResolvedValue({
+      success: true,
+      data: { url: 'https://www.kommo.com/oauth?x=1' },
+    });
+
+    render(<IntegrationsView {...defaultProps} crmConnections={[kommoConnected]} />);
+    expect(screen.getByText('Reconectar')).toBeInTheDocument();
+    expect(screen.getByText('Desconectar')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Reconectar'));
+    await vi.waitFor(() => {
+      expect(getCrmAuthUrl).toHaveBeenCalledWith('kommo');
+    });
   });
 
   it('should show ramal and Gerenciar button when API4Com connected', () => {
