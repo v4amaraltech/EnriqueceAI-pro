@@ -1,6 +1,6 @@
 # Handoff — 22/12/2026 — Redistribuição dos leads do Ismael e do Giovanni + limpeza dos qualificados sem próximo passo
 
-Tudo foi feito direto no banco de produção (V4 Amaral). **Nenhum código mudou e nada foi commitado.** Telefones, falas e nomes de empresas ficam fora deste arquivo de propósito.
+Tudo foi feito direto no banco de produção (V4 Amaral). **A única mudança de código foi o filtro "No-show" na tela de Leads (PR #747, no ar).** O restante é dado no banco; este arquivo foi atualizado em 30/12 (PRs #748 e #753). Telefones, falas e nomes de empresas ficam fora deste arquivo de propósito.
 
 ## 1. No-show nos qualificados
 
@@ -64,9 +64,9 @@ Depois da redistribuição de 22/12, apareceram sobras. Tudo abaixo foi pedido e
 
 1. ~~Filtro "No-show" na tela de Leads~~ — **resolvido** (PR #747, no ar). Selo "No-show" na linha da lista continua opcional, não pedido.
 2. **Webphone do Ismael (ramal 1024)**: segue pendente a decisão entre teste de 5 min com a extensão desativada, ver os aparelhos conectados no painel API4COM ou criar ramal novo só para o Enriquece. O Ismael está suspenso, então o tema perdeu urgência.
-3. **Hotel Leão da Montanha** (João) e **Doru Pizzeria** (agora Guilherme) têm card no CRM. O primeiro teve a reunião realizada e não deve ir para Perdido. Conferir no Kommo.
+3. **Hotel Leão da Montanha** (João) e **Doru Pizzeria** (agora Guilherme) têm card no CRM. O primeiro teve a reunião realizada e não deve ir para Perdido. Conferir no Kommo. **Fazer a conferência dos 7 cards** (esses dois mais Mittri, Casa Amarela, Grupo Eletrolar, Baobar e ICON IT, os 6 qualificados repassados ao Guilherme, Doru incluído). Em 30/12 tentei pelo Chrome da sessão, mas a janela de automação não manteve o login no Kommo e não digito senha. Caminhos: o usuário loga numa aba aberta pela sessão e avisa, ou diz as etapas dos cards. O usuário decidiu deixar para depois. No banco, nenhum dos 6 está marcado como reunião realizada, e o nome "Hotel Leão da Montanha" não foi achado em `leads` (procurar com outro nome no Kommo).
 4. **Cadências pausadas concentradas no Guilherme** (30 de 35): quebrar o lote é possível, mas deixa de manter o lote inteiro com uma pessoa só.
-5. **Tabela de backup `_bkp_redistribuicao_20261222`** para revisar e apagar quando o usuário pedir. A data de revisão (~29/12) já passou; ela agora também guarda os repasses de 30/12.
+5. **Tabela de backup `_bkp_redistribuicao_20261222`** para revisar e apagar quando o usuário pedir. Em 30/12 o usuário pediu de novo para manter mais alguns dias; nova revisão por volta de 06/01/2027. Ela agora também guarda os repasses de 30/12 (549 leads, 165 inscrições, 4 tarefas, 6 qualificados) e não tem coluna de data.
 5b. **Inscrições Inbound no nome do usuário** (60): decidido deixar. Se um dia quiser trocar, passar `enrolled_by` para o dono do lead, com backup. Antes, conferir o motor nas edge functions.
 6. Governança de dados, etapas 3 e 4: só quando o usuário pedir "etapa 3".
 7. Workflow n8n "LeadBroker Sync v2" tem chaves escritas no código. Não repetir os valores.
