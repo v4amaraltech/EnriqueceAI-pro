@@ -49,13 +49,25 @@ Eram 72 qualificados sem tarefa, sem cadência e sem reunião futura. O usuário
 - Reverter = devolver `dono_antigo` em `leads.assigned_to`, `cadence_enrollments.enrolled_by` e `scheduled_activities.user_id`.
 - **O usuário pediu para manter por alguns dias.** Revisar em cerca de uma semana (por volta de 29/12) e só apagar quando ele pedir. Mesma regra dos outros backups `_bkp_`: todo backup nasce com RLS e REVOKE.
 
+## 4b. Complemento de 30/12/2026
+
+Depois da redistribuição de 22/12, apareceram sobras. Tudo abaixo foi pedido e aprovado pelo usuário, com backup na mesma tabela `_bkp_redistribuicao_20261222` (tipos `lead` e `enrollment`).
+
+- **10 leads abertos do Giovanni** (todos "novo", em cadência ativa, sem tarefa pendente; mexidos em 23 e 24/12, depois da divisão) → todos para o João (opção "igualar o total"). Troca de dono do lead, da inscrição e das tarefas pendentes (não havia), evento "Responsável alterado" na timeline e um aviso no sino do João. Nada por WhatsApp nem e-mail. Giovanni e Ismael seguem com 0 abertos.
+- **11 inscrições do João** com dono diferente do lead (todas da cadência Recovery, inscritas entre 17 e 23/11; dono antigo: Ismael, Giovanni ou ninguém) → `enrolled_by` passou para o João. Só o dono da inscrição mudou.
+- **42 inscrições de Guilherme e Matheus** com dono diferente do lead → `enrolled_by` passou para o dono do lead: 38 da Recovery e 4 pausadas de prospecção antiga ("Prospect - Educação" e "Prospecção Fria"). Só o dono da inscrição mudou.
+- **60 inscrições Inbound** (Inbound 2.0 e Inbound — E-mail auto) ficaram como estavam, no nome do usuário que as criou pela tela, com o lead de um dos SDRs ativos (as 58 primeiras eram todas do Matheus). Decisão do usuário. Conferido no código: a API/webhook de inbound grava `enrolled_by` = dono do lead, e a tela grava quem clicou. Nenhum uso de `enrolled_by` achado na geração das tarefas do app; o efeito é só o campo "responsável" e as métricas (o ranking prioriza o dono do lead). **Não conferido:** o motor das edge functions.
+- Abertos depois disso: João 533, Guilherme 598, Matheus 619.
+- Sobraram 60 (eram 58 minutos antes) porque entraram inscrições Inbound novas no meio da conferência.
+
 ## 5. Pendências abertas
 
 1. ~~Filtro "No-show" na tela de Leads~~ — **resolvido** (PR #747, no ar). Selo "No-show" na linha da lista continua opcional, não pedido.
 2. **Webphone do Ismael (ramal 1024)**: segue pendente a decisão entre teste de 5 min com a extensão desativada, ver os aparelhos conectados no painel API4COM ou criar ramal novo só para o Enriquece. O Ismael está suspenso, então o tema perdeu urgência.
 3. **Hotel Leão da Montanha** (João) e **Doru Pizzeria** (agora Guilherme) têm card no CRM. O primeiro teve a reunião realizada e não deve ir para Perdido. Conferir no Kommo.
 4. **Cadências pausadas concentradas no Guilherme** (30 de 35): quebrar o lote é possível, mas deixa de manter o lote inteiro com uma pessoa só.
-5. **Tabela de backup `_bkp_redistribuicao_20261222`** para revisar e apagar quando o usuário pedir.
+5. **Tabela de backup `_bkp_redistribuicao_20261222`** para revisar e apagar quando o usuário pedir. A data de revisão (~29/12) já passou; ela agora também guarda os repasses de 30/12.
+5b. **Inscrições Inbound no nome do usuário** (60): decidido deixar. Se um dia quiser trocar, passar `enrolled_by` para o dono do lead, com backup. Antes, conferir o motor nas edge functions.
 6. Governança de dados, etapas 3 e 4: só quando o usuário pedir "etapa 3".
 7. Workflow n8n "LeadBroker Sync v2" tem chaves escritas no código. Não repetir os valores.
 
@@ -63,4 +75,5 @@ Eram 72 qualificados sem tarefa, sem cadência e sem reunião futura. O usuário
 
 - Dashboard e tela de Leads: cada um dos 3 SDRs deve mostrar cerca de 580 abertos. Filtro por responsável Ismael/Giovanni deve vir vazio.
 - Fila de Atividades de amanhã (23/12, 9h): 9 tarefas de retomada + 3 + 6 dos qualificados repassados, nas filas dos donos novos.
-- Sino de cada SDR: avisos de repasse.
+- Sino de cada SDR: avisos de repasse. O João tem mais um, de 30/12 ("10 leads novos na sua carteira").
+- Depois de 30/12: Giovanni e Ismael com 0 abertos; João 533, Guilherme 598, Matheus 619. Nenhuma inscrição Recovery ou de prospecção antiga com dono diferente do lead.
