@@ -60,11 +60,20 @@ Depois da redistribuição de 22/12, apareceram sobras. Tudo abaixo foi pedido e
 - Abertos depois disso: João 533, Guilherme 598, Matheus 619.
 - Sobraram 60 (eram 58 minutos antes) porque entraram inscrições Inbound novas no meio da conferência.
 
+## 4c. Alinhamento ao Kommo (30/12/2026)
+
+- O Kommo certo é `v4companyamaral.kommo.com` (não `v4amaral`). A janela de automação do Chrome só entrou depois que o usuário passou o link do funil; antes caía no login de outra conta.
+- Conferidos 7 cards (os qualificados repassados ao Guilherme e o do João com reunião realizada): **6 estavam Perdido (Closed - lost) no Kommo** (motivos: Sem budget, Sem autoridade x2, Sem perfil, Sem timing x2), na etapa "Ativação". **1 não foi achado** no Kommo por nome.
+- As 6 tarefas de ligação criadas em 22/12 para esses leads **expiraram em 27/12** sem ninguém trabalhar. Nenhum deles tinha tarefa pendente nem cadência aberta.
+- Aplicado a pedido do usuário: **5 leads passaram a Perdido** no Enriquece, com motivo equivalente (Sem budget; Sem autoridade x2; "Não ICP" no lugar do "Sem perfil", que não existe aqui; Sem timing). Mudança direta no banco: `status`, `loss_reason_id`, `lost_at`, `loss_notes` e evento `lead_lost` na timeline. Sem aviso aos gestores, sem webhook, sem WhatsApp nem e-mail, sem mexer no Kommo. O carimbo de no-show foi mantido.
+- **Lead com reunião realizada:** o trigger `set_qualified_at` zera `meeting_held_at` ao virar Perdido; por isso o carimbo foi regravado com o valor original logo depois do UPDATE (conferido). `qualified_at` e `won_at` não mudaram.
+- Backup do estado anterior desses 5: CSV no scratchpad da sessão (`backup-alinhar-kommo-antes.csv`). Reverter = voltar `status` para `qualified` e limpar `loss_reason_id`, `lost_at` e `loss_notes`.
+
 ## 5. Pendências abertas
 
 1. ~~Filtro "No-show" na tela de Leads~~ — **resolvido** (PR #747, no ar). Selo "No-show" na linha da lista continua opcional, não pedido.
 2. **Webphone do Ismael (ramal 1024)**: segue pendente a decisão entre teste de 5 min com a extensão desativada, ver os aparelhos conectados no painel API4COM ou criar ramal novo só para o Enriquece. O Ismael está suspenso, então o tema perdeu urgência.
-3. **Hotel Leão da Montanha** (João) e **Doru Pizzeria** (agora Guilherme) têm card no CRM. O primeiro teve a reunião realizada e não deve ir para Perdido. Conferir no Kommo. **Fazer a conferência dos 7 cards** (esses dois mais Mittri, Casa Amarela, Grupo Eletrolar, Baobar e ICON IT, os 6 qualificados repassados ao Guilherme, Doru incluído). Em 30/12 tentei pelo Chrome da sessão, mas a janela de automação não manteve o login no Kommo e não digito senha. Caminhos: o usuário loga numa aba aberta pela sessão e avisa, ou diz as etapas dos cards. O usuário decidiu deixar para depois. No banco, nenhum dos 6 está marcado como reunião realizada, e o nome "Hotel Leão da Montanha" não foi achado em `leads` (procurar com outro nome no Kommo).
+3. **Kommo:** (a) um lead Blackbox perdido no Kommo por "Sem timing" segue **qualificado** no Enriquece de propósito: o Guilherme deve dar "Sem timing" pela tela para o app agendar a Recovery em +10 dias (pelo SQL a Recovery não dispara). Depois, conferir se ficou Perdido e se a Recovery foi agendada. (b) Um dos 7 leads conferidos não foi achado no Kommo por nome; se o usuário souber o nome do card, procurar de novo, senão fica como está.
 4. **Cadências pausadas concentradas no Guilherme** (30 de 35): quebrar o lote é possível, mas deixa de manter o lote inteiro com uma pessoa só.
 5. **Tabela de backup `_bkp_redistribuicao_20261222`** para revisar e apagar quando o usuário pedir. Em 30/12 o usuário pediu de novo para manter mais alguns dias; nova revisão por volta de 06/01/2027. Ela agora também guarda os repasses de 30/12 (549 leads, 165 inscrições, 4 tarefas, 6 qualificados) e não tem coluna de data.
 5b. **Inscrições Inbound no nome do usuário** (60): decidido deixar. Se um dia quiser trocar, passar `enrolled_by` para o dono do lead, com backup. Antes, conferir o motor nas edge functions.
