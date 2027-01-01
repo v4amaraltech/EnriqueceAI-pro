@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeSupabase } from '@tests/mocks/postgrest-table';
 
-import { FOLLOWUP_MESSAGES } from '@/features/cockpit/followup-draft.types';
+import { FOLLOWUP_MESSAGES } from '@/features/calls/types/followup-draft.types';
 import { checkManualSend } from '@/features/contact-holds/services/manual-send-guard';
-import { withCallUpdates } from '@/features/cockpit/services/followup-draft.fake-calls';
+import { withCallUpdates } from '@/features/calls/services/followup-draft.fake-calls';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 

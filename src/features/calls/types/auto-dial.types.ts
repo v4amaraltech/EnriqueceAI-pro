@@ -1,7 +1,7 @@
-import type { AutoDialRefusalCode } from './utils/auto-dial-rules';
-import type { NextCallCardData } from './types';
-import type { CockpitTier } from './utils/next-call-pick';
-import type { AutoDialQueue } from './utils/recovery-queue';
+import type { AutoDialRefusalCode } from '@/features/contact-holds/utils/auto-dial-rules';
+import type { NextCallCardData } from '@/features/calls/types/cockpit.types';
+import type { CockpitTier } from '@/features/calls/utils/next-call-pick';
+import type { AutoDialQueue } from '@/features/calls/utils/recovery-queue';
 
 /** Códigos de recusa do servidor ao discar (plano §3.2). Os de regra vêm de `auto-dial-rules.ts`. */
 export type AutoDialGateCode =

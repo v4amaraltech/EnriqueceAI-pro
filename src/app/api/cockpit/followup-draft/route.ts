@@ -2,9 +2,9 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { z } from 'zod';
 
-import { FOLLOWUP_MESSAGES, type FollowupDraftResult } from '@/features/cockpit/followup-draft.types';
-import { openFollowupSession } from '@/features/cockpit/services/followup-draft-session';
-import { type FollowupDeps, readFollowupDraft, writeFollowupDraft } from '@/features/cockpit/services/followup-draft.service';
+import { FOLLOWUP_MESSAGES, type FollowupDraftResult } from '@/features/calls/types/followup-draft.types';
+import { openFollowupSession } from '@/features/calls/services/followup-draft-session';
+import { type FollowupDeps, readFollowupDraft, writeFollowupDraft } from '@/features/calls/services/followup-draft.service';
 
 /**
  * Rascunho de follow-up do usuário logado: GET lê o estado, POST escreve sob clique. Nada é enviado.

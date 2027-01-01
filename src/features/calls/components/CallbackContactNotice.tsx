@@ -1,4 +1,4 @@
-import type { NextCallCardData } from '../types';
+import type { NextCallCardData } from '@/features/calls/types/cockpit.types';
 
 /** "Retorno com {nome}": avisa para quem é a ligação; sem telefone do indicado, diz que vai para o principal. */
 export function CallbackContactNotice({

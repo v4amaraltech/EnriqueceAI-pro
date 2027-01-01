@@ -13,7 +13,7 @@ import {
   type CallContextResult,
   type CallContextSignal,
   type CockpitViewer,
-} from '../types';
+} from '@/features/calls/types/cockpit.types';
 import { isScopedFlagEnabled, type FlagScope } from '@/features/contact-engine/services/flag-scope.service';
 
 /**

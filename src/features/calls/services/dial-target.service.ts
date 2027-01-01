@@ -4,7 +4,7 @@ import { from } from '@/lib/supabase/from';
 
 import { checkSendBlock } from '@/features/contact-holds/services/send-block';
 
-import { AUTO_DIAL_RULES, brtStartOfDay } from '../utils/auto-dial-rules';
+import { AUTO_DIAL_RULES, brtStartOfDay } from '@/features/contact-holds/utils/auto-dial-rules';
 import { dialPhoneLabel, listDialablePhones, rankDialPhones, toDialDigits, type CallToNumber, type DialPhone } from '../utils/dial-phones';
 import { loadActivePhoneFlags } from './lead-phone-flags.service';
 

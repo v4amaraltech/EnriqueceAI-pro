@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MEETING_DURATION_MIN } from './meeting-duration';
-import { buildCloserWeekSlots, SLOT_DURATION_MIN, slotSelectable, startOfWorkWeek } from '@/features/cockpit/utils/week-slots';
+import { buildCloserWeekSlots, SLOT_DURATION_MIN, slotSelectable, startOfWorkWeek } from '@/features/closer-calendar/week-slots';
 
 import {
   availabilityNotice,

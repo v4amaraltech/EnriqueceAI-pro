@@ -6,8 +6,8 @@ import { createServiceRoleClient } from '@/lib/supabase/service';
 
 import { computeCallPriority, rankLeadsByPriority, type PriorityResult } from '@/features/contact-engine/services/call-priority';
 
-import type { AutoDialGateCode } from '../auto-dial.types';
-import type { CockpitViewer } from '../types';
+import type { AutoDialGateCode } from '@/features/calls/types/auto-dial.types';
+import type { CockpitViewer } from '@/features/calls/types/cockpit.types';
 import {
   AUTO_DIAL_RULES,
   DIAL_SEQUENCE,
@@ -23,7 +23,7 @@ import {
   type AutoDialRules,
   type LeadDialStats,
   type RecentUserCall,
-} from '../utils/auto-dial-rules';
+} from '@/features/contact-holds/utils/auto-dial-rules';
 import { AUTO_DIAL_RPC_OVERRIDES, SIGNAL_CHUNK_SIZE, chunk } from '../utils/cold-lead-order';
 import { pickCockpitLead, type CockpitTier } from '../utils/next-call-pick';
 import { RECOVERY_BLOCKED_REASON_NAMES, isNoResumeReason, type AutoDialQueue } from '../utils/recovery-queue';

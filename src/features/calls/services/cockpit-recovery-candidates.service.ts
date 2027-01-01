@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { from } from '@/lib/supabase/from';
 
-import { AUTO_DIAL_RULES } from '../utils/auto-dial-rules';
+import { AUTO_DIAL_RULES } from '@/features/contact-holds/utils/auto-dial-rules';
 import { SIGNAL_CHUNK_SIZE, chunk } from '../utils/cold-lead-order';
 import {
   RECOVERY_BLOCKED_REASON_NAMES,
@@ -10,7 +10,7 @@ import {
   isSemInteresseReason,
   semInteresseCooldownCutoff,
 } from '../utils/recovery-queue';
-import type { CockpitViewer } from '../types';
+import type { CockpitViewer } from '@/features/calls/types/cockpit.types';
 import type { CockpitCandidateRow } from './cockpit-candidates.service';
 
 interface RecoveryRpcRow {

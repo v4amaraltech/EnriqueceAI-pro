@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CallContext } from '../types';
+import type { CallContext } from '@/features/calls/types/cockpit.types';
 
 import { relativeTimePt, suggestApproach, suggestApproachV2, summarizeContext } from './call-approach';
 

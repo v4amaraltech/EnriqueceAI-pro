@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { CONVERSATION_DISPOSITIONS } from '@/features/cockpit/utils/real-conversation';
+import { CONVERSATION_DISPOSITIONS } from '@/features/calls/utils/real-conversation';
 import { logLeadEvent } from '@/features/leads/actions/log-lead-event';
 import { from } from '@/lib/supabase/from';
 

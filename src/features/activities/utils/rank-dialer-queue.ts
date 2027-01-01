@@ -2,7 +2,7 @@ import type { DialerQueueItem } from '../actions/fetch-dialer-queue';
 import {
   leadSignalScore,
   type NextLeadInteraction,
-} from '@/features/cockpit/utils/next-lead';
+} from '@/features/calls/utils/next-lead';
 
 /** Intervalo para recarregar a fila quando a prioridade está ligada. */
 export const DIALER_PRIORITY_REFRESH_MS = 30_000;

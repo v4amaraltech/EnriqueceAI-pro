@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildLeadCard } from '@/features/cockpit/utils/lead-card';
-import type { CallHistoryEntry } from '@/features/cockpit/utils/call-history';
+import { buildLeadCard } from '@/features/calls/utils/lead-card';
+import type { CallHistoryEntry } from '@/features/calls/utils/call-history';
 
 import type { DialerQueueItem } from '../actions/fetch-dialer-queue';
 

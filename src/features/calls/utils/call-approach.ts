@@ -1,4 +1,4 @@
-import type { CallApproach, CallContext, CallPriorityView } from '../types';
+import type { CallApproach, CallContext, CallPriorityView } from '@/features/calls/types/cockpit.types';
 
 const SUMMARY_LIMIT = 200;
 const HIGH_FIT = 70;

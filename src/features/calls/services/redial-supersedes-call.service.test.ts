@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { makeAutoDialClient, type AutoDialDb, type Row } from '@/features/cockpit/services/auto-dial.testkit';
-import { AUTO_DIAL_METADATA_KEY } from '@/features/cockpit/services/cockpit-auto-dial.service';
+import { makeAutoDialClient, type AutoDialDb, type Row } from '@/features/calls/services/auto-dial.testkit';
+import { AUTO_DIAL_METADATA_KEY } from '@/features/calls/services/cockpit-auto-dial.service';
 
 import { wasSupersededByRedial } from './redial-supersedes-call.service';
 

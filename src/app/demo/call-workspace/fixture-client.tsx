@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 
 import { ActivityQueueView } from '@/features/activities/components/ActivityQueueView';
-import { TasksTab } from '@/features/cockpit/components/TasksTab';
+import { TasksTab } from '@/features/calls/components/TasksTab';
 import { EMPTY_GUARDRAILS } from '@/features/activities/utils/daily-guardrails';
 
 import { FIXTURE_ACTIVITY, FIXTURE_HISTORY, FIXTURE_PREVIEW } from './fixture';

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { FollowupBlockReason, FollowupChannel } from '../followup-draft.types';
+import type { FollowupBlockReason, FollowupChannel } from '@/features/calls/types/followup-draft.types';
 
 import { updateCallMetadataKey } from './call-metadata-cas';
 

@@ -7,7 +7,7 @@
 // Use um client service role: as duas RPCs de telefone só têm EXECUTE para ele.
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { AUTO_DIAL_RULES } from '@/features/cockpit/utils/auto-dial-rules';
+import { AUTO_DIAL_RULES } from '@/features/contact-holds/utils/auto-dial-rules';
 import { brPhoneVariants } from '@/features/lead-messages/phone-match';
 import { from } from '@/lib/supabase/from';
 

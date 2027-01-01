@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCloserWeekSlots, slotSelectable, startOfWorkWeek } from '@/features/cockpit/utils/week-slots';
+import { buildCloserWeekSlots, slotSelectable, startOfWorkWeek } from '@/features/closer-calendar/week-slots';
 
 import {
   eventTitle,

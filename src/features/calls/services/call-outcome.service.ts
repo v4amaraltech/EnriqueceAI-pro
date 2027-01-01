@@ -5,7 +5,7 @@ import { from } from '@/lib/supabase/from';
 import { readAiOutcome } from '@/features/calls/ai-outcome';
 import { mergeCallsMetadata } from '@/features/calls/services/merge-calls-metadata';
 
-import type { CockpitCallOutcomeResult } from '../types';
+import type { CockpitCallOutcomeResult } from '@/features/calls/types/cockpit.types';
 import { buildCallOutcomeView, type CallOutcomeRow } from '../utils/call-outcome-view';
 
 export interface OutcomeActor {

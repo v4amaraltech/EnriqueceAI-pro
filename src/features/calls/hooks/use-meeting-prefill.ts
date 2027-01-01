@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { isUuid } from '@/lib/utils/uuid';
 
-import type { MeetingPrefillResult } from '../meeting-prefill.types';
-import { formatBrtWallClock } from '../utils/week-slots';
+import type { MeetingPrefillResult } from '@/features/calls/types/meeting-prefill.types';
+import { formatBrtWallClock } from '@/features/closer-calendar/week-slots';
 
 const URL_PATH = '/api/cockpit/meeting-prefill';
 /** Quanto a sugestão é esperada (a transcrição leva ~25 s). O diálogo nunca fica preso. */

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 
-import type { CockpitViewer } from '../types';
+import type { CockpitViewer } from '@/features/calls/types/cockpit.types';
 
 import { canViewLead, clampPagination, fetchCallContext } from './call-context.service';
 

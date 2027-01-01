@@ -15,7 +15,7 @@ import {
   recordPrioritySuggestion,
 } from '@/features/contact-engine/services/call-priority.service';
 
-import type { CallPriorityView, CockpitViewer, NextCallCardResult } from '../types';
+import type { CallPriorityView, CockpitViewer, NextCallCardResult } from '@/features/calls/types/cockpit.types';
 import { suggestApproach, suggestApproachV2 } from '../utils/call-approach';
 import { COLD_LEAD_LABEL, SIGNAL_CHUNK_SIZE, chunk } from '../utils/cold-lead-order';
 import { pickNextLead, type NextLeadCandidate } from '../utils/next-lead';

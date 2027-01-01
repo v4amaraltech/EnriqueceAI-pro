@@ -1,4 +1,4 @@
-import { AUTO_DIAL_RULES } from './auto-dial-rules';
+import { AUTO_DIAL_RULES } from '@/features/contact-holds/utils/auto-dial-rules';
 
 const BRT_OFFSET_MS = 3 * 3600 * 1000; // BRT = UTC-3 fixo
 const two = (n: number) => String(n).padStart(2, '0');

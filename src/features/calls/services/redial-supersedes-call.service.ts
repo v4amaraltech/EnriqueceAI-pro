@@ -2,8 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { from } from '@/lib/supabase/from';
 
-import { extractAmd, extractAutoHangup, getAnsweredVerdict } from '@/features/cockpit/utils/answered-verdict';
-import { NON_CONVERSATION_DISPOSITIONS, isRealConversation } from '@/features/cockpit/utils/real-conversation';
+import { extractAmd, extractAutoHangup, getAnsweredVerdict } from '@/features/calls/utils/answered-verdict';
+import { NON_CONVERSATION_DISPOSITIONS, isRealConversation } from '@/features/calls/utils/real-conversation';
 
 /** Mesma chave de `AUTO_DIAL_METADATA_KEY` (marcador do motor do Cockpit em `calls.metadata`). */
 const MOTOR_KEY = 'cockpit_auto_dial';

@@ -38,7 +38,7 @@ import {
   SLOT_START_HOURS,
   type BusyInterval,
   type WeekSlot,
-} from '../utils/week-slots';
+} from '@/features/closer-calendar/week-slots';
 
 export interface MeetingCloser {
   id: string;

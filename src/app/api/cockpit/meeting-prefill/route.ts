@@ -5,8 +5,8 @@ import { z } from 'zod';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 
-import { getMeetingPrefill, markMeetingPrefillUsed, type PrefillDeps } from '@/features/cockpit/services/meeting-prefill.service';
-import { isPerUserFlagEnabled } from '@/features/cockpit/services/per-user-flag';
+import { getMeetingPrefill, markMeetingPrefillUsed, type PrefillDeps } from '@/features/calls/services/meeting-prefill.service';
+import { isPerUserFlagEnabled } from '@/features/calls/services/per-user-flag';
 
 /**
  * Data, hora e e-mail ditos na última conversa com o lead, para o "Agendar reunião". GET lê (e extrai uma vez);

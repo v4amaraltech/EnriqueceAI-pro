@@ -11,7 +11,7 @@ vi.mock('@/lib/auth/require-auth', () => ({
   requireAuth: vi.fn(() => Promise.resolve({ id: 'user-1', email: 'test@test.com' })),
 }));
 
-import { isCallDockTask } from '@/features/cockpit/utils/call-dock';
+import { isCallDockTask } from '@/features/calls/utils/call-dock';
 
 import { fetchPendingActivities } from './fetch-pending-activities';
 

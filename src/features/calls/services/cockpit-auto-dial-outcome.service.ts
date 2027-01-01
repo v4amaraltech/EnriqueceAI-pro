@@ -8,9 +8,9 @@ import { mergeCallsMetadata } from '@/features/calls/services/merge-calls-metada
 import { undoAiReturnAfterRedial } from '@/features/calls/services/undo-ai-return-after-redial.service';
 import type { CallDisposition } from '@/features/calls/types';
 
-import type { AutoDialAnsweredClassification, AutoDialCarrierHangup, AutoDialConcludeResult, AutoDialNoAnswerResult } from '../auto-dial.types';
+import type { AutoDialAnsweredClassification, AutoDialCarrierHangup, AutoDialConcludeResult, AutoDialNoAnswerResult } from '@/features/calls/types/auto-dial.types';
 import { extractAmd, extractAutoHangup, getAnsweredVerdict, type AnsweredVerdict } from '../utils/answered-verdict';
-import { AUTO_DIAL_RULES, isLastAttemptOfDay, type AutoDialRules } from '../utils/auto-dial-rules';
+import { AUTO_DIAL_RULES, isLastAttemptOfDay, type AutoDialRules } from '@/features/contact-holds/utils/auto-dial-rules';
 import { dispositionForExternalConclusion, type ExternalConclusionKind } from '../utils/external-conclusion';
 import { AUTO_OUTCOME_WRITTEN_KEY, isAutoOutcomeCancelled, readAutoOutcomeMarker } from '../utils/auto-outcome';
 import { buildNoAnswerNote } from '../utils/no-answer-note';

@@ -1,6 +1,6 @@
 'use server';
 
-import { loadMotorHolidays } from '@/features/cockpit/services/cockpit-auto-dial.service';
+import { loadMotorHolidays } from '@/features/calls/services/cockpit-auto-dial.service';
 import { createNotificationsForOrgMembers } from '@/features/notifications/services/notification.service';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { fetchAllRows } from '@/lib/supabase/fetch-all-rows';

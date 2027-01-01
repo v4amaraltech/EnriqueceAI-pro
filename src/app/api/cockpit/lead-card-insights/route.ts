@@ -3,7 +3,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { isUuid } from '@/lib/utils/uuid';
 
-import { isLeadInsightsEnabled, loadLeadInsights } from '@/features/cockpit/services/lead-card-insights.service';
+import { isLeadInsightsEnabled, loadLeadInsights } from '@/features/calls/services/lead-card-insights.service';
 
 /**
  * Tier, faturamento, gaps e oportunidades do lead para o cartão do Cockpit. Só leitura.
