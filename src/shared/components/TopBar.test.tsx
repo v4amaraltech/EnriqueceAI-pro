@@ -115,9 +115,9 @@ describe('TopBar', () => {
     expect(navSections).toHaveLength(4);
     expect(navSections[0]?.label).toBe('Dashboard');
     expect(navSections[1]?.label).toBe('Prospecção');
-    // Execução, Cockpit (WhatsApp automático), Atividades, Mensagens, Cadências, Leads, Ajustes
-    expect(navSections[1]?.items).toHaveLength(7);
-    expect(navSections[1]?.items?.map((i) => i.href)).toContain('/cockpit');
+    // Execução, Atividades, Mensagens, Cadências, Leads, Ajustes
+    expect(navSections[1]?.items).toHaveLength(6);
+    expect(navSections[1]?.items?.map((i) => i.href)).not.toContain('/cockpit');
     expect(navSections[2]?.label).toBe('Ligações');
     expect(navSections[2]?.items).toHaveLength(4);
     expect(navSections[3]?.label).toBe('Estatísticas');
@@ -148,7 +148,7 @@ describe('TopBar — visão por papel (menus só do gestor)', () => {
     expect(screen.queryByRole('button', { name: /Estatísticas/ })).not.toBeInTheDocument();
   });
 
-  it('SDR continua vendo Dashboard, Prospecção (com Cockpit e Execução)', async () => {
+  it('SDR continua vendo Dashboard, Prospecção (com Execução)', async () => {
     renderAs(false);
     expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Prospecção/ })).toBeInTheDocument();
@@ -173,7 +173,7 @@ describe('TopBar — itens só do gestor dentro de "Prospecção"', () => {
     );
   });
 
-  it('SDR não vê Atividades, Mensagens, Cadências nem Ajustes, mas mantém Execução, Cockpit e Leads', () => {
-    expect(itemLabels(false)).toEqual(['Execução', 'Cockpit', 'Leads']);
+  it('SDR não vê Atividades, Mensagens, Cadências nem Ajustes, mas mantém Execução e Leads', () => {
+    expect(itemLabels(false)).toEqual(['Execução', 'Leads']);
   });
 });
