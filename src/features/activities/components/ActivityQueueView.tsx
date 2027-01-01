@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { Button } from '@/shared/components/ui/button';
 
 import type { DialerProvider } from '@/features/calls/types/dialer-provider';
-import { CallSidePanel } from '@/features/cockpit/components/CallSidePanel';
+import { CallSidePanel } from '@/features/calls/components/CallSidePanel';
 import type { CallState } from '@/features/activities/components/ActivityPhonePanel';
 
 import type { DialerQueueItem } from '../actions/fetch-dialer-queue';

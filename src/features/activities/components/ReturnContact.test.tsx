@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FIXTURE_ACTIVITY } from '@/app/demo/call-workspace/fixture';
-import { CallSidePanel } from '@/features/cockpit/components/CallSidePanel';
+import { CallSidePanel } from '@/features/calls/components/CallSidePanel';
 import { initialWebphoneState } from '@/features/integrations/webphone/webphone-state';
 
 import { RETURN_CONTACT_TIMEOUT_MS, returnTaskPhones } from '../hooks/useReturnContact';
@@ -78,11 +78,11 @@ vi.mock('@/features/calls/use-post-call-suggestion', () => ({
 vi.mock('@/features/integrations/components/ScheduleMeetingModal', () => ({
   ScheduleMeetingModal: () => null,
 }));
-vi.mock('@/features/cockpit/components/use-lead-history', () => ({
+vi.mock('@/features/calls/components/use-lead-history', () => ({
   useLeadHistory: () => ({ entries: [], loading: false, error: null }),
 }));
-vi.mock('@/features/cockpit/components/CallHistoryList', () => ({ CallHistoryList: () => null }));
-vi.mock('@/features/cockpit/components/CallMeetingDialogs', () => ({
+vi.mock('@/features/calls/components/CallHistoryList', () => ({ CallHistoryList: () => null }));
+vi.mock('@/features/calls/components/CallMeetingDialogs', () => ({
   CallMeetingWeekDialog: () => null,
   CallMeetingConfirmDialog: () => null,
 }));

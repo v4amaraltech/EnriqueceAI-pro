@@ -7,7 +7,7 @@ import { readAiOutcome } from '@/features/calls/ai-outcome';
 import { ENGINE_PROVIDER_QUALIFICATION, ENGINE_PROVIDER_TRANSCRIPT } from '@/features/calls/services/transcription-engine/constants';
 import { checkManualSend } from '@/features/contact-holds/services/manual-send-guard';
 
-import { FOLLOWUP_MESSAGES, type FollowupChannel, type FollowupDraftResult } from '../followup-draft.types';
+import { FOLLOWUP_MESSAGES, type FollowupChannel, type FollowupDraftResult } from '@/features/calls/types/followup-draft.types';
 import { isRealConversation, NON_CONVERSATION_DISPOSITIONS } from '../utils/real-conversation';
 
 import { type CallAccessRow, type OutcomeActor, loadAccessibleCall } from './call-outcome.service';

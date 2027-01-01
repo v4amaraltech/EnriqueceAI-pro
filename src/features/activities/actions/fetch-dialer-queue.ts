@@ -9,7 +9,7 @@ import { brtDayStartIso, brtTodayIso } from '@/lib/utils/brt-date';
 import type { LeadPhone, LeadSocio } from '@/features/leads/types';
 
 import { isCallPriorityV2Enabled } from '@/features/contact-engine/services/call-priority.service';
-import type { NextLeadInteraction } from '@/features/cockpit/utils/next-lead';
+import type { NextLeadInteraction } from '@/features/calls/utils/next-lead';
 
 import type { DialerStats } from '../schemas/dialer-preferences.schemas';
 import { countCallsByPhone, phoneKey } from '../utils/auto-dialer';

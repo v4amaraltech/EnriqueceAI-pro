@@ -5,7 +5,7 @@ import { z } from 'zod';
 import {
   type CallbackTarget,
   loadCallbackTarget,
-} from '@/features/cockpit/services/callback-contact.service';
+} from '@/features/calls/services/callback-contact.service';
 import type { ActionResult } from '@/lib/actions/action-result';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';

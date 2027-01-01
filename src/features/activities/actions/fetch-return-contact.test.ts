@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadCallbackTarget } from '@/features/cockpit/services/callback-contact.service';
+import { loadCallbackTarget } from '@/features/calls/services/callback-contact.service';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 
 import { fetchReturnContact } from './fetch-return-contact';
 
 vi.mock('@/lib/auth/get-org-id', () => ({ getAuthOrgIdResult: vi.fn() }));
-vi.mock('@/features/cockpit/services/callback-contact.service', () => ({
+vi.mock('@/features/calls/services/callback-contact.service', () => ({
   loadCallbackTarget: vi.fn(),
 }));
 

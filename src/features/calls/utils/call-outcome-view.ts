@@ -9,7 +9,7 @@ import {
   leadAnswerFromCallRow,
 } from '@/features/integrations/webphone/webphone-lead-answer';
 
-import type { CockpitCallOutcome } from '../types';
+import type { CockpitCallOutcome } from '@/features/calls/types/cockpit.types';
 
 export interface CallOutcomeRow {
   answered_at: string | null;

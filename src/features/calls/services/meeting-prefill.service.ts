@@ -6,7 +6,7 @@ import { LIVE_AMD_ACTIVITY_MODEL } from '@/features/calls/live-amd-next-activity
 import { OPENROUTER_BASE_URL, openRouterHeaders } from '@/features/calls/services/openrouter-client';
 import { ENGINE_PROVIDER_QUALIFICATION, ENGINE_PROVIDER_TRANSCRIPT } from '@/features/calls/services/transcription-engine/constants';
 
-import type { MeetingPrefillResult } from '../meeting-prefill.types';
+import type { MeetingPrefillResult } from '@/features/calls/types/meeting-prefill.types';
 import { buildMeetingPrefillMessages, validateMeetingWhen, validateSpokenEmail } from '../utils/meeting-prefill';
 import { isRealConversation } from '../utils/real-conversation';
 

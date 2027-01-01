@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   concludeMotorCallExternally,
   confirmMotorOutcome,
-} from '@/features/cockpit/services/cockpit-auto-dial-outcome.service';
+} from '@/features/calls/services/cockpit-auto-dial-outcome.service';
 
 import { undoAiReturnAfterRedial } from './undo-ai-return-after-redial.service';
 

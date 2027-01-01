@@ -5,7 +5,7 @@ import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { from } from '@/lib/supabase/from';
 import { isUuid } from '@/lib/utils/uuid';
 
-import { buildLeadCard, type LeadCardModel } from '@/features/cockpit/utils/lead-card';
+import { buildLeadCard, type LeadCardModel } from '@/features/calls/utils/lead-card';
 
 const LEAD_COLUMNS =
   'id, first_name, last_name, nome_fantasia, razao_social, telefone, phones, job_title, segmento, cnpj, email, socios, lead_source, canal, lost_at, loss_notes, loss_reason_id, created_at, assigned_to';

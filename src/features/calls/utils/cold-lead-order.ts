@@ -1,7 +1,7 @@
 import { INTEREST_DISPOSITIONS } from '@/features/contact-engine/services/call-priority';
 import { BANT_CORE_FIELDS, SIGNAL_WINDOW_DAYS } from '@/features/contact-engine/services/call-priority.service';
 
-import type { CockpitViewer } from '../types';
+import type { CockpitViewer } from '@/features/calls/types/cockpit.types';
 
 /** Premissas da ordem do lead frio (spec cockpit-lead-frio, seção 10). */
 export const COLD_ORDER_DEFAULTS = {

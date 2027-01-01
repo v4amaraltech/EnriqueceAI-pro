@@ -1,7 +1,7 @@
 import type { PendingActivity } from '@/features/activities/types';
 
-import type { SchedulingPreview } from '@/features/cockpit/components/CallMeetingDialogs';
-import type { CallHistoryEntry } from '@/features/cockpit/utils/call-history';
+import type { SchedulingPreview } from '@/features/calls/components/CallMeetingDialogs';
+import type { CallHistoryEntry } from '@/features/calls/utils/call-history';
 
 const LEAD = '11111111-1111-4111-8111-111111111111';
 const ENROLLMENT = '22222222-2222-4222-8222-222222222222';

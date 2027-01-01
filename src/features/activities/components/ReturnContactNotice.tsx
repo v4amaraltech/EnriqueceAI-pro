@@ -1,5 +1,5 @@
-import { CallbackContactNotice } from '@/features/cockpit/components/CallbackContactNotice';
-import type { CallbackTarget } from '@/features/cockpit/services/callback-contact.service';
+import { CallbackContactNotice } from '@/features/calls/components/CallbackContactNotice';
+import type { CallbackTarget } from '@/features/calls/services/callback-contact.service';
 
 /** "Retorno com {nome}" na tarefa; sem telefone do indicado ou com a busca falhando, avisa que vai para o principal. */
 export function ReturnContactNotice({

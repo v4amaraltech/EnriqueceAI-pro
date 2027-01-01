@@ -5,7 +5,7 @@ import { createServiceRoleClient } from '@/lib/supabase/service';
 
 import { makeDb, makeFakeClient, type FakeDb, type Row } from '@/features/contact-engine/services/call-priority.testkit';
 
-import type { CockpitViewer } from '../types';
+import type { CockpitViewer } from '@/features/calls/types/cockpit.types';
 
 import { fetchNextCallCard } from './next-call-card.service';
 

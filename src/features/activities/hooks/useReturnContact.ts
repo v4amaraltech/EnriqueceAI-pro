@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import type { CallbackTarget } from '@/features/cockpit/services/callback-contact.service';
+import type { CallbackTarget } from '@/features/calls/services/callback-contact.service';
 
 import { fetchReturnContact } from '../actions/fetch-return-contact';
 import type { PendingActivity } from '../types';

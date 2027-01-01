@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { buildCandidatesRpcArgs, type CandidatesRpcOverrides } from '../utils/cold-lead-order';
-import type { CockpitViewer } from '../types';
+import type { CockpitViewer } from '@/features/calls/types/cockpit.types';
 
 export interface CockpitCandidateRow {
   leadId: string;

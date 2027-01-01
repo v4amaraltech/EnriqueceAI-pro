@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeSupabase } from '@tests/mocks/postgrest-table';
 
-import { withCallUpdates } from '@/features/cockpit/services/followup-draft.fake-calls';
-import { clearPrefillEmails } from '@/features/cockpit/services/meeting-prefill.service';
+import { withCallUpdates } from '@/features/calls/services/followup-draft.fake-calls';
+import { clearPrefillEmails } from '@/features/calls/services/meeting-prefill.service';
 import { getAuthOrgIdResult } from '@/lib/auth/get-org-id';
 import { createServiceRoleClient } from '@/lib/supabase/service';
 

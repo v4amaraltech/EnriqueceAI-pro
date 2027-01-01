@@ -18,7 +18,7 @@ import { fetchPendingActivities } from '@/features/activities/actions/fetch-pend
 import { EMPTY_GUARDRAILS } from '@/features/activities/utils/daily-guardrails';
 import { ActivityQueueView } from '@/features/activities';
 import { fetchActiveCadenceNames } from '@/features/cadences/actions/fetch-cadence-names';
-import { isCallLeadCardEnabledForViewer } from '@/features/cockpit/services/call-lead-card-flag';
+import { isCallLeadCardEnabledForViewer } from '@/features/calls/services/call-lead-card-flag';
 
 export default async function AtividadesPage() {
   await requireAuth();

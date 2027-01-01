@@ -17,7 +17,7 @@ vi.mock('./ActivityExecutionSheet', () => ({
     <div data-testid="execution-sheet" data-has-panel={onOpenCallPanel ? 'yes' : 'no'}>{selectedKey ?? 'closed'}</div>
   ),
 }));
-vi.mock('@/features/cockpit/components/CallSidePanel', () => ({
+vi.mock('@/features/calls/components/CallSidePanel', () => ({
   CallSidePanel: () => <aside data-testid="call-side-panel" />,
 }));
 vi.mock('@/features/leads/components/MarkLeadLostDialog', () => ({ MarkLeadLostDialog: () => null }));

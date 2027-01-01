@@ -17,10 +17,10 @@ import Image from 'next/image';
 
 import type { DialerProvider } from '@/features/calls/types/dialer-provider';
 import type { LeadAnswer } from '@/features/integrations/webphone/webphone-lead-answer';
-import { CallLeadCard } from '@/features/cockpit/components/CallLeadCard';
-import { useLeadHistory } from '@/features/cockpit/components/use-lead-history';
-import { buildLeadCard, type LeadCardModel } from '@/features/cockpit/utils/lead-card';
-import type { CallHistoryEntry } from '@/features/cockpit/utils/call-history';
+import { CallLeadCard } from '@/features/calls/components/CallLeadCard';
+import { useLeadHistory } from '@/features/calls/components/use-lead-history';
+import { buildLeadCard, type LeadCardModel } from '@/features/calls/utils/lead-card';
+import type { CallHistoryEntry } from '@/features/calls/utils/call-history';
 
 import { fetchDialerLeadCard } from '../actions/fetch-dialer-lead-card';
 

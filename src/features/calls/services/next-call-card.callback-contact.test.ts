@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CallContext, CockpitViewer } from '../types';
+import type { CallContext, CockpitViewer } from '@/features/calls/types/cockpit.types';
 import { fetchCallContext } from './call-context.service';
 import { loadCallbackTarget } from './callback-contact.service';
 import { buildNextCallCardForLead } from './next-call-card.service';
