@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { applyMergeCallsMetadataRpc, type MergeCallsMetadataArgs } from '@tests/mocks/merge-calls-metadata';
 
-import { armCockpitCallOutcome, fetchCockpitCallOutcome } from './call-outcome.service';
+import { armCallOutcomeView, fetchCallOutcomeView } from './call-outcome.service';
 
 type Row = Record<string, unknown>;
 
@@ -56,10 +56,10 @@ const baseCall = (over: Row = {}): Row => ({
 });
 const sdr = { orgId: 'org-1', userId: 'u1', isManager: false };
 
-describe('armCockpitCallOutcome', () => {
+describe('armCallOutcomeView', () => {
   it('arma uma vez, preserva o metadata e marca retenção por baixa confiança', async () => {
     const f = fakeSupabase({ calls: baseCall() });
-    const r = await armCockpitCallOutcome(f.client, sdr, CALL_ID, new Date('2026-11-07T12:01:00Z'));
+    const r = await armCallOutcomeView(f.client, sdr, CALL_ID, new Date('2026-11-07T12:01:00Z'));
     expect(r.status).toBe('armed');
     // Patch só com ai_outcome; o merge no banco preserva o resto.
     expect(Object.keys(f.updates[0]?.patch as Row)).toEqual(['ai_outcome']);
@@ -72,34 +72,34 @@ describe('armCockpitCallOutcome', () => {
 
   it('chamada repetida (replay do clique/callback) não escreve de novo', async () => {
     const f = fakeSupabase({ calls: baseCall() });
-    await armCockpitCallOutcome(f.client, sdr, CALL_ID);
-    const second = await armCockpitCallOutcome(f.client, sdr, CALL_ID);
+    await armCallOutcomeView(f.client, sdr, CALL_ID);
+    const second = await armCallOutcomeView(f.client, sdr, CALL_ID);
     expect(second.status).toBe('already_armed');
     expect(f.updates).toHaveLength(1);
   });
 
   it('não rearma ligação cujo resultado a IA já concluiu', async () => {
     const f = fakeSupabase({ calls: baseCall({ metadata: { ai_outcome: { status: 'done' } } }) });
-    expect((await armCockpitCallOutcome(f.client, sdr, CALL_ID)).status).toBe('already_armed');
+    expect((await armCallOutcomeView(f.client, sdr, CALL_ID)).status).toBe('already_armed');
     expect(f.updates).toHaveLength(0);
   });
 
   it('ligação de outro usuário fora da carteira: não encontrada e nada é escrito', async () => {
     const f = fakeSupabase({ calls: baseCall({ user_id: 'outro' }), leads: { assigned_to: 'x', closer_id: 'y' } });
-    expect((await armCockpitCallOutcome(f.client, sdr, CALL_ID)).status).toBe('not_found');
+    expect((await armCallOutcomeView(f.client, sdr, CALL_ID)).status).toBe('not_found');
     expect(f.updates).toHaveLength(0);
   });
 
   it('closer da carteira pode armar ligação de outro usuário', async () => {
     const f = fakeSupabase({ calls: baseCall({ user_id: 'outro' }), leads: { assigned_to: 'x', closer_id: 'u1' } });
-    expect((await armCockpitCallOutcome(f.client, sdr, CALL_ID)).status).toBe('armed');
+    expect((await armCallOutcomeView(f.client, sdr, CALL_ID)).status).toBe('armed');
   });
 });
 
-describe('fetchCockpitCallOutcome', () => {
+describe('fetchCallOutcomeView', () => {
   it('transcrição pendente: devolve pendente e a leitura não escreve nada', async () => {
     const f = fakeSupabase({ calls: baseCall({ metadata: { ai_outcome: { status: 'pending' } } }) });
-    const r = await fetchCockpitCallOutcome(f.client, sdr, CALL_ID);
+    const r = await fetchCallOutcomeView(f.client, sdr, CALL_ID);
     expect(r).toEqual({ status: 'ok', outcome: { state: 'pending', stage: 'transcription' } });
     expect(f.updates).toHaveLength(0);
   });
@@ -108,8 +108,8 @@ describe('fetchCockpitCallOutcome', () => {
     const f = fakeSupabase({
       calls: baseCall({ metadata: { ai_outcome: { status: 'done', disposition: 'voicemail', confidence: 0.9, summary: 'Caixa', needs_review: false } } }),
     });
-    const a = await fetchCockpitCallOutcome(f.client, sdr, CALL_ID);
-    const b = await fetchCockpitCallOutcome(f.client, sdr, CALL_ID);
+    const a = await fetchCallOutcomeView(f.client, sdr, CALL_ID);
+    const b = await fetchCallOutcomeView(f.client, sdr, CALL_ID);
     expect(a).toEqual(b);
     expect(f.updates).toHaveLength(0);
   });
@@ -118,18 +118,18 @@ describe('fetchCockpitCallOutcome', () => {
     const f = fakeSupabase({
       calls: baseCall({ metadata: { ai_outcome: { status: 'done', disposition: 'relevant_conversation', confidence: 0.3, applied: false, needs_review: true } } }),
     });
-    const r = await fetchCockpitCallOutcome(f.client, sdr, CALL_ID);
+    const r = await fetchCallOutcomeView(f.client, sdr, CALL_ID);
     expect(r).toMatchObject({ status: 'ok', outcome: { state: 'exception', reason: 'low_confidence' } });
   });
 
   it('gestor lê ligação de qualquer usuário da org', async () => {
     const f = fakeSupabase({ calls: baseCall({ user_id: 'outro' }) });
-    const r = await fetchCockpitCallOutcome(f.client, { ...sdr, isManager: true }, CALL_ID);
+    const r = await fetchCallOutcomeView(f.client, { ...sdr, isManager: true }, CALL_ID);
     expect(r.status).toBe('ok');
   });
 
   it('ligação inexistente ou de outra org: não encontrada', async () => {
     const f = fakeSupabase({ calls: null });
-    expect(await fetchCockpitCallOutcome(f.client, sdr, CALL_ID)).toEqual({ status: 'not_found' });
+    expect(await fetchCallOutcomeView(f.client, sdr, CALL_ID)).toEqual({ status: 'not_found' });
   });
 });

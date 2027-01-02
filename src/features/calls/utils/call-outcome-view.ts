@@ -9,7 +9,7 @@ import {
   leadAnswerFromCallRow,
 } from '@/features/integrations/webphone/webphone-lead-answer';
 
-import type { CockpitCallOutcome } from '@/features/calls/types/cockpit.types';
+import type { CallOutcomeView } from '@/features/calls/types/call-outcome.types';
 
 export interface CallOutcomeRow {
   answered_at: string | null;
@@ -45,7 +45,7 @@ export function dispositionLabel(
  * Prioridade: resultado do SDR (correção humana vence) > IA aplicada > exceção >
  * pendente. Ligação não atendida não espera transcrição.
  */
-export function buildCallOutcomeView(row: CallOutcomeRow): CockpitCallOutcome {
+export function buildCallOutcomeView(row: CallOutcomeRow): CallOutcomeView {
   const ai = readAiOutcome(row.metadata);
   const answer = leadAnswerFromCallRow(row);
 
