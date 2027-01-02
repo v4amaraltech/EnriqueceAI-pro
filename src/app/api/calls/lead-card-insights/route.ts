@@ -6,7 +6,7 @@ import { isUuid } from '@/lib/utils/uuid';
 import { isLeadInsightsEnabled, loadLeadInsights } from '@/features/calls/services/lead-card-insights.service';
 
 /**
- * Tier, faturamento, gaps e oportunidades do lead para o cartão do Cockpit. Só leitura.
+ * Tier, faturamento, gaps e oportunidades do lead para o cartão do lead na ligação. Só leitura.
  *
  * É rota GET, e não Server Action, de propósito: as Server Actions saem em fila e a leitura ficaria na frente dos
  * botões do discador. Organização e usuário saem da sessão.

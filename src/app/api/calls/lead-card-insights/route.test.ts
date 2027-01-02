@@ -39,9 +39,9 @@ function database({ flag = { key: 'lead_card_insights_v1', enabled: false, allow
   return client;
 }
 
-const get = (query = `?leadId=${LEAD}`) => GET(new NextRequest(`http://localhost/api/cockpit/lead-card-insights${query}`));
+const get = (query = `?leadId=${LEAD}`) => GET(new NextRequest(`http://localhost/api/calls/lead-card-insights${query}`));
 
-describe('GET /api/cockpit/lead-card-insights', () => {
+describe('GET /api/calls/lead-card-insights', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, 'error').mockImplementation(() => {});

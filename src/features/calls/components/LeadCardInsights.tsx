@@ -17,7 +17,7 @@ const isLong = (value: string) => value.length > LONG_TEXT || value.split('\n').
 
 async function fetchLeadInsights(leadId: string): Promise<LeadInsight[]> {
   try {
-    const res = await fetch(`/api/cockpit/lead-card-insights?leadId=${encodeURIComponent(leadId)}`, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetch(`/api/calls/lead-card-insights?leadId=${encodeURIComponent(leadId)}`, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) return [];
     const body = (await res.json()) as ActionResult<LeadInsight[]>;
     return body.success && Array.isArray(body.data) ? body.data : [];

@@ -15,7 +15,7 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceRoleClient: vi.fn() }));
 
 const CALL = '6f1c2a3e-0000-4000-8000-000000000002';
 const LEAD = '6f1c2a3e-0000-4000-8000-000000000001';
-const URL_BASE = 'http://localhost/api/cockpit/meeting-prefill';
+const URL_BASE = 'http://localhost/api/calls/meeting-prefill';
 type Row = Record<string, unknown>;
 
 const TRANSCRIPT = 'fechado amanhã às quinze horas, manda no pessoa arroba exemplo ponto test';
