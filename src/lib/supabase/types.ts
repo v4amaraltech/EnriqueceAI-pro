@@ -404,6 +404,59 @@ export type Database = {
         };
         Relationships: [];
       };
+      _bkp_cockpit_flags_20270102: {
+        Row: {
+          allow_org_ids: string[] | null;
+          allow_user_ids: string[] | null;
+          backed_up_at: string | null;
+          enabled: boolean | null;
+          key: string | null;
+          note: string | null;
+          updated_at: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          allow_org_ids?: string[] | null;
+          allow_user_ids?: string[] | null;
+          backed_up_at?: string | null;
+          enabled?: boolean | null;
+          key?: string | null;
+          note?: string | null;
+          updated_at?: string | null;
+        };
+        Update: {
+          allow_org_ids?: string[] | null;
+          allow_user_ids?: string[] | null;
+          backed_up_at?: string | null;
+          enabled?: boolean | null;
+          key?: string | null;
+          note?: string | null;
+          updated_at?: string | null;
+        };
+        Relationships: [];
+      };
+      _bkp_cockpit_functions_20270102: {
+        Row: {
+          backed_up_at: string | null;
+          definition: string | null;
+          function_name: unknown;
+          identity_args: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          backed_up_at?: string | null;
+          definition?: string | null;
+          function_name?: unknown;
+          identity_args?: string | null;
+        };
+        Update: {
+          backed_up_at?: string | null;
+          definition?: string | null;
+          function_name?: unknown;
+          identity_args?: string | null;
+        };
+        Relationships: [];
+      };
       _bkp_executed_step_recovery_20261006: {
         Row: {
           cadence_id: string | null;
@@ -1720,6 +1773,28 @@ export type Database = {
           novo_dono?: string;
           onda?: number;
           scheduled_start_at?: string;
+        };
+        Relationships: [];
+      };
+      _bkp_redistribuicao_20261222: {
+        Row: {
+          dono_antigo: string | null;
+          dono_novo: string | null;
+          id: string | null;
+          tipo: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          dono_antigo?: string | null;
+          dono_novo?: string | null;
+          id?: string | null;
+          tipo?: string | null;
+        };
+        Update: {
+          dono_antigo?: string | null;
+          dono_novo?: string | null;
+          id?: string | null;
+          tipo?: string | null;
         };
         Relationships: [];
       };
@@ -6895,6 +6970,7 @@ export type Database = {
           erro: string | null;
           first_name: string | null;
           id: string | null;
+          liberar_em: string | null;
           lost_at: string | null;
           motivo: string | null;
           nome: string | null;
@@ -6923,6 +6999,7 @@ export type Database = {
           erro?: string | null;
           first_name?: string | null;
           id?: string | null;
+          liberar_em?: string | null;
           lost_at?: string | null;
           motivo?: string | null;
           nome?: string | null;
@@ -6950,6 +7027,7 @@ export type Database = {
           erro?: string | null;
           first_name?: string | null;
           id?: string | null;
+          liberar_em?: string | null;
           lost_at?: string | null;
           motivo?: string | null;
           nome?: string | null;
@@ -10243,66 +10321,6 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: undefined;
       };
-      cockpit_lead_stages: {
-        Args: { p_lead_ids?: string[]; p_user_id: string };
-        Returns: {
-          lead_id: string;
-          stage: string;
-        }[];
-      };
-      cockpit_next_call_candidates: {
-        Args: {
-          p_attempts_window_days?: number;
-          p_bant_field_names: string[];
-          p_cold_limit?: number;
-          p_daily_cap?: number;
-          p_exclude_lead_ids?: string[];
-          p_interest_dispositions: string[];
-          p_max_attempts?: number;
-          p_now?: string;
-          p_org_id: string;
-          p_recent_days?: number;
-          p_signal_window_days?: number;
-          p_target_user_id: string;
-        };
-        Returns: {
-          attempts_recent: number;
-          attempts_window: number;
-          calls_today: number;
-          cold_rank: number;
-          last_call_at: string;
-          lead_id: string;
-          maybe_hot: boolean;
-          next_step_due: string;
-          over_attempts: boolean;
-          updated_at: string;
-        }[];
-      };
-      cockpit_recovery_candidates: {
-        Args: {
-          p_attempts_window_days?: number;
-          p_blocked_hold_types?: string[];
-          p_blocked_reason_names?: string[];
-          p_exclude_lead_ids?: string[];
-          p_limit?: number;
-          p_max_attempts_per_day?: number;
-          p_now?: string;
-          p_org_id: string;
-          p_target_user_id: string;
-        };
-        Returns: {
-          attempts_window: number;
-          callback_pending: boolean;
-          calls_today: number;
-          conversation_today: boolean;
-          last_call_at: string;
-          lead_id: string;
-          loss_reason_name: string;
-          lost_at: string;
-          recovery_rank: number;
-          updated_at: string;
-        }[];
-      };
       confirm_email_step: {
         Args: {
           p_conteudo?: string;
@@ -10422,13 +10440,6 @@ export type Database = {
         Returns: {
           cnt: number;
           performer_id: string;
-        }[];
-      };
-      count_cockpit_lead_stages: {
-        Args: { p_user_id: string };
-        Returns: {
-          stage: string;
-          total: number;
         }[];
       };
       count_leads_by_loss_reason: {
@@ -11054,6 +11065,13 @@ export type Database = {
         Returns: Json;
       };
       user_org_id: { Args: Record<PropertyKey, never>; Returns: string };
+      v4os_escopo: {
+        Args: { p_org: string; p_user: string };
+        Returns: {
+          modo: string;
+          usuario: string;
+        }[];
+      };
       verify_api_secret: {
         Args: { p_name: string; p_token: string };
         Returns: boolean;
