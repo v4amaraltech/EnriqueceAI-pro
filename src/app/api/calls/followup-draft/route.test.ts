@@ -17,7 +17,7 @@ vi.mock('@/features/contact-holds/services/manual-send-guard', () => ({ checkMan
 vi.mock('@/features/notifications/services/notification.service', () => ({ createNotificationsForOrgMembers: vi.fn() }));
 
 const CALL = '6f1c2a3e-0000-4000-8000-000000000002';
-const URL_BASE = 'http://localhost/api/cockpit/followup-draft';
+const URL_BASE = 'http://localhost/api/calls/followup-draft';
 type Row = Record<string, unknown>;
 
 const fetchMock = vi.fn();
@@ -48,7 +48,7 @@ function database({ users = ['user-1'], owner = 'user-1' } = {}) {
 const post = (body: unknown = { callId: CALL }) => POST(new NextRequest(URL_BASE, { method: 'POST', body: JSON.stringify(body) }));
 const get = (query = `?callId=${CALL}`) => GET(new NextRequest(`${URL_BASE}${query}`));
 
-describe('/api/cockpit/followup-draft', () => {
+describe('/api/calls/followup-draft', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal('fetch', fetchMock);

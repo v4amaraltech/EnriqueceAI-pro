@@ -8,7 +8,7 @@ import { isUuid } from '@/lib/utils/uuid';
 import type { MeetingPrefillResult } from '@/features/calls/types/meeting-prefill.types';
 import { formatBrtWallClock } from '@/features/closer-calendar/week-slots';
 
-const URL_PATH = '/api/cockpit/meeting-prefill';
+const URL_PATH = '/api/calls/meeting-prefill';
 /** Quanto a sugestão é esperada (a transcrição leva ~25 s). O diálogo nunca fica preso. */
 const WAIT_MS = 30_000;
 const RETRY_MS = 3_000;

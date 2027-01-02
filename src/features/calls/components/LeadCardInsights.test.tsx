@@ -20,7 +20,7 @@ describe('LeadCardInsights', () => {
     render(<LeadCardInsights leadId={A} />);
 
     expect(await screen.findByText('Tier A')).toBeInTheDocument();
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(`/api/cockpit/lead-card-insights?leadId=${A}`);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`/api/calls/lead-card-insights?leadId=${A}`);
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ cache: 'no-store', signal: expect.any(AbortSignal) });
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBeUndefined();
   });
