@@ -69,13 +69,36 @@ Depois da redistribuição de 22/12, apareceram sobras. Tudo abaixo foi pedido e
 - **Lead com reunião realizada:** o trigger `set_qualified_at` zera `meeting_held_at` ao virar Perdido; por isso o carimbo foi regravado com o valor original logo depois do UPDATE (conferido). `qualified_at` e `won_at` não mudaram.
 - Backup do estado anterior desses 5: CSV no scratchpad da sessão (`backup-alinhar-kommo-antes.csv`). Reverter = voltar `status` para `qualified` e limpar `loss_reason_id`, `lost_at` e `loss_notes`.
 
+## 4d. Remoção do Cockpit (01 a 02/01/2027)
+
+Pedido do usuário: remover o menu "Cockpit" e tudo que acompanha, no frontend e no backend. Feito em 7 PRs, todos mesclados na `main` com CI verde:
+
+| PR | O que fez |
+|---|---|
+| #756 | Menu e página `/cockpit` (TopBar, sidebar, breadcrumbs) |
+| #757 | Abas, discador automático e rota `auto-dial-stats` (154 arquivos, −22.514 linhas) |
+| #758 | Pasta `features/cockpit` deixou de existir: o que sobrou foi para `calls`, `closer-calendar` e `contact-holds` (só mudança de lugar) |
+| #759 | Rotas `/api/cockpit/*` viraram `/api/calls/*` (`lead-card-insights`, `meeting-prefill`, `followup-draft`) |
+| #760 | Código do discador sem uso apagado (−5.518 linhas) e prefixo `cockpit-` tirado dos nomes: `holidays.service`, `call-outcome.types`, `auto-send-summary` |
+| #761 | Flags `call_cockpit_v1` e `call_cockpit_outcomes` saíram do motor de contato (página Motor de contato); testes de integração das funções SQL apagados |
+| #762 | Banco: 4 funções `cockpit_*` e 5 flags removidas (migration `20270102181600`, já aplicada), `types.ts` regenerado |
+
+- **Banco:** funções removidas: `cockpit_lead_stages`, `cockpit_next_call_candidates`, `cockpit_recovery_candidates`, `count_cockpit_lead_stages`. Flags apagadas: `call_cockpit_v1`, `call_cockpit_outcomes`, `cockpit_auto_dial`, `cockpit_auto_dial_live`, `cockpit_cold_order`. Todas estavam desligadas e sem chamador.
+- **Backup para desfazer:** `_bkp_cockpit_flags_20270102` (5 linhas) e `_bkp_cockpit_functions_20270102` (4 definições), com RLS ligada e sem acesso para anon/authenticated. Recriar = rodar as definições guardadas e reinserir as flags.
+- **Ficou de propósito:** flags `dialer_phone_rotation_v1` (decisão do usuário) e `call_priority_v2` (o Power Dialer usa); chave `cockpit_auto_dial` gravada em `calls.metadata` (histórico); docs em `docs/plans` e `docs/stories`.
+- **Restos sem efeito:** dois `revalidatePath('/cockpit')` (`closers-crud` e `set-auto-send-paused`) e comentários antigos citando "Cockpit". Trocar o destino do `revalidatePath` exige saber onde o painel do WhatsApp automático aparece.
+- **Achado:** a rota `/api/calls/followup-draft` não tem chamador no código; candidata a remoção em PR separado.
+- O `types.ts` regenerado trouxe também objetos que já estavam no banco e faltavam nos tipos (`_bkp_redistribuicao_20261222`, coluna `liberar_em`, função `v4os_escopo`).
+- Não testado em produção pelo usuário ainda (ver seção 6).
+
 ## 5. Pendências abertas
 
 1. ~~Filtro "No-show" na tela de Leads~~ — **resolvido** (PR #747, no ar). Selo "No-show" na linha da lista continua opcional, não pedido.
 2. **Webphone do Ismael (ramal 1024)**: segue pendente a decisão entre teste de 5 min com a extensão desativada, ver os aparelhos conectados no painel API4COM ou criar ramal novo só para o Enriquece. O Ismael está suspenso, então o tema perdeu urgência.
-3. **Kommo:** (a) um lead Blackbox perdido no Kommo por "Sem timing" segue **qualificado** no Enriquece de propósito: o Guilherme deve dar "Sem timing" pela tela para o app agendar a Recovery em +10 dias (pelo SQL a Recovery não dispara). Depois, conferir se ficou Perdido e se a Recovery foi agendada. (b) Um dos 7 leads conferidos não foi achado no Kommo por nome; se o usuário souber o nome do card, procurar de novo, senão fica como está.
+3. **Kommo:** (a) um lead Blackbox perdido no Kommo por "Sem timing" segue **qualificado** no Enriquece de propósito: o Guilherme deve dar "Sem timing" pela tela para o app agendar a Recovery em +10 dias (pelo SQL a Recovery não dispara). Depois, conferir se ficou Perdido e se a Recovery foi agendada. Conferido em 02/01/2027: esse lead (dono Guilherme) continua qualificado, sem inscrição aberta e sem evento novo. (b) Um dos 7 leads conferidos não foi achado no Kommo por nome; se o usuário souber o nome do card, procurar de novo, senão fica como está.
 4. **Cadências pausadas concentradas no Guilherme** (30 de 35): quebrar o lote é possível, mas deixa de manter o lote inteiro com uma pessoa só.
 5. **Tabela de backup `_bkp_redistribuicao_20261222`** para revisar e apagar quando o usuário pedir. Em 30/12 o usuário pediu de novo para manter mais alguns dias; nova revisão por volta de 06/01/2027. Ela agora também guarda os repasses de 30/12 (549 leads, 165 inscrições, 4 tarefas, 6 qualificados) e não tem coluna de data.
+5a. **Tabelas de backup do Cockpit** `_bkp_cockpit_flags_20270102` e `_bkp_cockpit_functions_20270102`: revisar junto com a `_bkp_redistribuicao_20261222` (~06/01/2027) e só apagar quando o usuário pedir.
 5b. **Inscrições Inbound no nome do usuário** (60): decidido deixar. Se um dia quiser trocar, passar `enrolled_by` para o dono do lead, com backup. Antes, conferir o motor nas edge functions.
 6. Governança de dados, etapas 3 e 4: só quando o usuário pedir "etapa 3".
 7. Workflow n8n "LeadBroker Sync v2" tem chaves escritas no código. Não repetir os valores.
@@ -86,3 +109,4 @@ Depois da redistribuição de 22/12, apareceram sobras. Tudo abaixo foi pedido e
 - Fila de Atividades de amanhã (23/12, 9h): 9 tarefas de retomada + 3 + 6 dos qualificados repassados, nas filas dos donos novos.
 - Sino de cada SDR: avisos de repasse. O João tem mais um, de 30/12 ("10 leads novos na sua carteira").
 - Depois de 30/12: Giovanni e Ismael com 0 abertos; João 533, Guilherme 598, Matheus 619. Nenhuma inscrição Recovery ou de prospecção antiga com dono diferente do lead.
+- Remoção do Cockpit (após o deploy do Coolify): na Execução, abrir o painel lateral do lead (insights), marcar uma reunião (preenchimento automático) e fazer uma ligação até o desfecho; em Configurações > Motor de contato, a lista de flags deve abrir sem erro e sem `call_cockpit_*`; no WhatsApp automático (aba Tarefas), o card do número deve abrir normalmente.
