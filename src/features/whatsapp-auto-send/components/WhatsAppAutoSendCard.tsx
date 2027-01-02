@@ -14,7 +14,7 @@ import { Progress } from '@/shared/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/shared/components/ui/table';
 
 import { setAutoSendPaused } from '../actions/set-auto-send-paused';
-import { queueReasonLabel, type CockpitData, type CockpitNumber } from '../utils/cockpit-summary';
+import { queueReasonLabel, type AutoSendSummary, type AutoSendNumber } from '../utils/auto-send-summary';
 
 const timeFmt = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
 const dateTimeFmt = new Intl.DateTimeFormat('pt-BR', {
@@ -35,11 +35,11 @@ const STATUS_LABEL: Record<string, { label: string; variant: 'default' | 'second
 };
 
 /**
- * Card do WhatsApp automático na aba "Tarefas do dia" do Cockpit: o número do
+ * Card do WhatsApp automático na aba "Tarefas do dia": o número do
  * SDR exibido (limite, fila, pausa) e, sob demanda, a fila de hoje.
  * `data` já vem filtrado para o SDR exibido.
  */
-export function WhatsAppAutoSendCard({ data, isOwn }: { data: CockpitData; isOwn: boolean }) {
+export function WhatsAppAutoSendCard({ data, isOwn }: { data: AutoSendSummary; isOwn: boolean }) {
   const { numbers, queue } = data;
   const [showQueue, setShowQueue] = useState(false);
   const number = numbers[0];
@@ -79,7 +79,7 @@ export function WhatsAppAutoSendCard({ data, isOwn }: { data: CockpitData; isOwn
   );
 }
 
-function WhatsAppQueueTable({ queue }: { queue: CockpitData['queue'] }) {
+function WhatsAppQueueTable({ queue }: { queue: AutoSendSummary['queue'] }) {
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -129,7 +129,7 @@ function WhatsAppQueueTable({ queue }: { queue: CockpitData['queue'] }) {
   );
 }
 
-function NumberCard({ number: n, showOwner }: { number: CockpitNumber; showOwner: boolean }) {
+function NumberCard({ number: n, showOwner }: { number: AutoSendNumber; showOwner: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const paused = !!n.pausedAt;

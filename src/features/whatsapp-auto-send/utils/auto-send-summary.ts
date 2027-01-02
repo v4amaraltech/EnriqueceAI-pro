@@ -1,11 +1,11 @@
 /**
- * Monta o painel do Cockpit (story whatsapp-evolution-paced-sending, critérios
+ * Monta o painel do WhatsApp automático (story whatsapp-evolution-paced-sending, critérios
  * 12–14) a partir das linhas do banco. Pura: o filtro de quem vê o quê é feito
  * aqui, além do RLS, para o SDR nunca receber o número de outro SDR.
  */
 import { brtDayStartIso } from './pacing';
 
-export interface CockpitInstanceRow {
+export interface AutoSendInstanceRow {
   id: string;
   user_id: string | null;
   phone: string | null;
@@ -16,7 +16,7 @@ export interface CockpitInstanceRow {
   auto_send_pause_reason: string | null;
 }
 
-export interface CockpitQueueItemRow {
+export interface AutoSendQueueItemRow {
   id: string;
   sender_user_id: string;
   lead_id: string;
@@ -30,7 +30,7 @@ export interface CockpitQueueItemRow {
   cadence: { name: string | null } | null;
 }
 
-export interface CockpitNumber {
+export interface AutoSendNumber {
   instanceId: string;
   userId: string;
   userName: string;
@@ -49,7 +49,7 @@ export interface CockpitNumber {
   nextAt: string | null;
 }
 
-export interface CockpitQueueRow {
+export interface AutoSendQueueRow {
   id: string;
   userId: string;
   userName: string;
@@ -62,34 +62,34 @@ export interface CockpitQueueRow {
   at: string;
 }
 
-export interface CockpitData {
+export interface AutoSendSummary {
   isManager: boolean;
   /** O usuário logado tem número próprio conectado ao app? */
   ownHasNumber: boolean;
-  numbers: CockpitNumber[];
-  queue: CockpitQueueRow[];
+  numbers: AutoSendNumber[];
+  queue: AutoSendQueueRow[];
 }
 
-export function buildCockpit(params: {
+export function buildAutoSendSummary(params: {
   now: Date;
   viewerId: string;
   isManager: boolean;
-  instances: CockpitInstanceRow[];
-  items: CockpitQueueItemRow[];
+  instances: AutoSendInstanceRow[];
+  items: AutoSendQueueItemRow[];
   names: ReadonlyMap<string, string>;
-}): CockpitData {
+}): AutoSendSummary {
   const { now, viewerId, isManager, names } = params;
   const dayStart = brtDayStartIso(now);
   const nameOf = (id: string) => names.get(id) ?? id.slice(0, 8);
 
   // Só números de SDR (user_id preenchido). SDR vê apenas o próprio (critério 14).
   const instances = params.instances.filter(
-    (i): i is CockpitInstanceRow & { user_id: string } => !!i.user_id && (isManager || i.user_id === viewerId),
+    (i): i is AutoSendInstanceRow & { user_id: string } => !!i.user_id && (isManager || i.user_id === viewerId),
   );
   const visibleUsers = new Set(instances.map((i) => i.user_id));
   const items = params.items.filter((it) => (isManager ? true : it.sender_user_id === viewerId));
 
-  const numbers: CockpitNumber[] = instances
+  const numbers: AutoSendNumber[] = instances
     .map((i) => {
       const mine = items.filter((it) => it.sender_user_id === i.user_id);
       const sentToday = mine.filter((it) => it.status === 'sent' && !!it.sent_at && it.sent_at >= dayStart);
@@ -111,7 +111,7 @@ export function buildCockpit(params: {
     })
     .sort((a, b) => a.userName.localeCompare(b.userName, 'pt-BR'));
 
-  const queue: CockpitQueueRow[] = items
+  const queue: AutoSendQueueRow[] = items
     .filter((it) => isManager || visibleUsers.has(it.sender_user_id))
     .map((it) => ({
       id: it.id,

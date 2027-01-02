@@ -29,7 +29,7 @@ import type { DialerProvider } from '@/features/calls/types/dialer-provider';
 import { EnrollInCadenceDialog } from '@/features/leads/components/EnrollInCadenceDialog';
 import { MarkLeadLostDialog } from '@/features/leads/components/MarkLeadLostDialog';
 import { WhatsAppAutoSendCard } from '@/features/whatsapp-auto-send/components/WhatsAppAutoSendCard';
-import type { CockpitData } from '@/features/whatsapp-auto-send/utils/cockpit-summary';
+import type { AutoSendSummary } from '@/features/whatsapp-auto-send/utils/auto-send-summary';
 
 import { isCallDockTask } from '../utils/call-dock';
 import { callNoteKey, readCallNote } from '../utils/call-note-draft';
@@ -64,7 +64,7 @@ const keyOf = (a: PendingActivity) => `${a.enrollmentId}:${a.stepId}`;
 interface TasksTabProps {
   initialActivities: PendingActivity[];
   progress: DailyProgress;
-  autoSend: CockpitData | null;
+  autoSend: AutoSendSummary | null;
   isOwn: boolean;
   dialerProvider: DialerProvider;
   targetUserId: string;

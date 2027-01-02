@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCockpit, queueReasonLabel, type CockpitInstanceRow, type CockpitQueueItemRow } from './cockpit-summary';
+import { buildAutoSendSummary, queueReasonLabel, type AutoSendInstanceRow, type AutoSendQueueItemRow } from './auto-send-summary';
 
 // Segunda 10h BRT; dia BRT começa 03:00Z
 const NOW = new Date('2026-11-09T13:00:00Z');
 
-const inst = (userId: string, over: Partial<CockpitInstanceRow> = {}): CockpitInstanceRow => ({
+const inst = (userId: string, over: Partial<AutoSendInstanceRow> = {}): AutoSendInstanceRow => ({
   id: `inst-${userId}`,
   user_id: userId,
   phone: '5511999990000',
@@ -18,7 +18,7 @@ const inst = (userId: string, over: Partial<CockpitInstanceRow> = {}): CockpitIn
 });
 
 let seq = 0;
-const item = (sender: string, status: string, over: Partial<CockpitQueueItemRow> = {}): CockpitQueueItemRow => ({
+const item = (sender: string, status: string, over: Partial<AutoSendQueueItemRow> = {}): AutoSendQueueItemRow => ({
   id: `item-${++seq}`,
   sender_user_id: sender,
   lead_id: `lead-${seq}`,
@@ -49,9 +49,9 @@ const items = [
   item('sdr-b', 'sent'),
 ];
 
-describe('buildCockpit', () => {
+describe('buildAutoSendSummary', () => {
   it('SDR vê só o próprio número com os números do dia (critério 12)', () => {
-    const c = buildCockpit({ now: NOW, viewerId: 'sdr-a', isManager: false, instances, items, names });
+    const c = buildAutoSendSummary({ now: NOW, viewerId: 'sdr-a', isManager: false, instances, items, names });
     expect(c.numbers).toHaveLength(1);
     expect(c.numbers[0]).toMatchObject({
       userId: 'sdr-a',
@@ -66,20 +66,20 @@ describe('buildCockpit', () => {
   });
 
   it('SDR nunca recebe número nem fila de outro SDR (critério 14)', () => {
-    const c = buildCockpit({ now: NOW, viewerId: 'sdr-a', isManager: false, instances, items, names });
+    const c = buildAutoSendSummary({ now: NOW, viewerId: 'sdr-a', isManager: false, instances, items, names });
     expect(c.numbers.map((n) => n.userId)).toEqual(['sdr-a']);
     expect(c.queue.every((q) => q.userId === 'sdr-a')).toBe(true);
   });
 
   it('gestor vê todos os números do time, em ordem de nome, sem a instância da organização (critério 13)', () => {
-    const c = buildCockpit({ now: NOW, viewerId: 'mgr', isManager: true, instances, items, names });
+    const c = buildAutoSendSummary({ now: NOW, viewerId: 'mgr', isManager: true, instances, items, names });
     expect(c.numbers.map((n) => n.userName)).toEqual(['Ana', 'Bruno']);
     expect(c.queue.map((q) => q.userId)).toContain('sdr-b');
     expect(c.ownHasNumber).toBe(false);
   });
 
   it('só mostra o próximo envio quando ele ainda está no futuro', () => {
-    const c = buildCockpit({
+    const c = buildAutoSendSummary({
       now: NOW,
       viewerId: 'sdr-a',
       isManager: false,
@@ -88,7 +88,7 @@ describe('buildCockpit', () => {
       names,
     });
     expect(c.numbers[0]?.nextAt).toBe('2026-11-09T13:04:00Z');
-    const m = buildCockpit({
+    const m = buildAutoSendSummary({
       now: NOW,
       viewerId: 'mgr',
       isManager: true,
@@ -100,7 +100,7 @@ describe('buildCockpit', () => {
   });
 
   it('mostra pausa e motivo', () => {
-    const c = buildCockpit({
+    const c = buildAutoSendSummary({
       now: NOW,
       viewerId: 'sdr-a',
       isManager: false,
@@ -112,7 +112,7 @@ describe('buildCockpit', () => {
   });
 
   it('fila: pendentes primeiro, depois o que já aconteceu (mais recente primeiro)', () => {
-    const c = buildCockpit({
+    const c = buildAutoSendSummary({
       now: NOW,
       viewerId: 'sdr-a',
       isManager: false,
@@ -134,7 +134,7 @@ describe('buildCockpit', () => {
   });
 
   it('SDR sem número próprio recebe painel vazio', () => {
-    const c = buildCockpit({ now: NOW, viewerId: 'sdr-c', isManager: false, instances, items, names });
+    const c = buildAutoSendSummary({ now: NOW, viewerId: 'sdr-c', isManager: false, instances, items, names });
     expect(c.numbers).toEqual([]);
     expect(c.ownHasNumber).toBe(false);
   });

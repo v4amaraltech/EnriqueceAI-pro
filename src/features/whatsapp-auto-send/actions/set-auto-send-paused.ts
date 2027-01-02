@@ -16,7 +16,7 @@ const schema = z.object({
 });
 
 /**
- * Pausar / retomar a fila de WhatsApp automático de um número (Cockpit).
+ * Pausar / retomar a fila de WhatsApp automático de um número.
  *
  * O RLS de `whatsapp_instances` só deixa gestor alterar, mas o SDR precisa
  * pausar o próprio número — então a posse é conferida aqui e a escrita sai

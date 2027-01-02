@@ -1,10 +1,11 @@
-import type { NextCallCardData } from '@/features/calls/types/cockpit.types';
+/** Retorno vencido com contato indicado. `contactId` null = sem telefone válido: a ligação vai para o número principal. */
+export type CallbackContact = { name: string; contactId: string | null; refused?: boolean } | undefined;
 
 /** "Retorno com {nome}": avisa para quem é a ligação; sem telefone do indicado, diz que vai para o principal. */
 export function CallbackContactNotice({
   contact,
 }: {
-  contact: NextCallCardData['callbackContact'];
+  contact: CallbackContact;
 }) {
   if (!contact) return null;
   return (

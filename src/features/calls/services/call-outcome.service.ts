@@ -5,7 +5,7 @@ import { from } from '@/lib/supabase/from';
 import { readAiOutcome } from '@/features/calls/ai-outcome';
 import { mergeCallsMetadata } from '@/features/calls/services/merge-calls-metadata';
 
-import type { CockpitCallOutcomeResult } from '@/features/calls/types/cockpit.types';
+import type { CallOutcomeFetchResult } from '@/features/calls/types/call-outcome.types';
 import { buildCallOutcomeView, type CallOutcomeRow } from '../utils/call-outcome-view';
 
 export interface OutcomeActor {
@@ -59,11 +59,11 @@ export async function loadAccessibleCall(
 }
 
 /** Estado do resultado da ligação para o cartão. SOMENTE LEITURA, idempotente. */
-export async function fetchCockpitCallOutcome(
+export async function fetchCallOutcomeView(
   supabase: SupabaseClient,
   actor: OutcomeActor,
   callId: string,
-): Promise<CockpitCallOutcomeResult> {
+): Promise<CallOutcomeFetchResult> {
   const loaded = await loadAccessibleCall(supabase, actor, callId);
   if (!loaded) return { status: 'not_found' };
   if ('error' in loaded) return { status: 'error', error: loaded.error };
@@ -77,7 +77,7 @@ export async function fetchCockpitCallOutcome(
  * se já existe qualquer `ai_outcome` (pendente, feito ou falho) não escreve de novo.
  * Nunca dispara ligação, transcrição nem mensagem.
  */
-export async function armCockpitCallOutcome(
+export async function armCallOutcomeView(
   supabase: SupabaseClient,
   actor: OutcomeActor,
   callId: string,

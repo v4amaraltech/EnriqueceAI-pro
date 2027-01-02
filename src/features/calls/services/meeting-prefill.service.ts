@@ -11,7 +11,7 @@ import { buildMeetingPrefillMessages, validateMeetingWhen, validateSpokenEmail }
 import { isRealConversation } from '../utils/real-conversation';
 
 import { updateCallMetadataKey } from './call-metadata-cas';
-import { loadMotorHolidays } from './cockpit-auto-dial.service';
+import { loadMotorHolidays } from './holidays.service';
 
 /**
  * "Agendar reunião" já preenchido. Só LÊ a transcrição. No máximo UMA chamada à IA por ligação; o resultado (data,
