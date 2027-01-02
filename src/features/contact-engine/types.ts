@@ -58,8 +58,6 @@ export type MessageProvider = WhatsAppProvider | EmailProvider;
  * sao fail-closed: ausente ou ilegivel significa bloquear, nunca liberar.
  */
 export type ContactEngineFlag =
-  | 'call_cockpit_v1'
-  | 'call_cockpit_outcomes'
   | 'conversation_ownership_v1'
   | 'send_gateway_shadow'
   | 'send_gateway_enforced'

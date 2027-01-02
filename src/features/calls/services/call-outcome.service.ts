@@ -41,7 +41,7 @@ export async function loadAccessibleCall(
     .maybeSingle()) as { data: CallAccessRow | null; error: { message: string } | null };
 
   if (error) {
-    console.error('[cockpit-outcome] calls:', error.message);
+    console.error('[call-outcome] calls:', error.message);
     return { error: 'Falha ao carregar o resultado da ligação' };
   }
   if (!data) return null;
@@ -100,7 +100,7 @@ export async function armCallOutcomeView(
   );
 
   if (error) {
-    console.error('[cockpit-outcome] arm:', error);
+    console.error('[call-outcome] arm:', error);
     return { status: 'error' };
   }
   return { status: 'armed' };
