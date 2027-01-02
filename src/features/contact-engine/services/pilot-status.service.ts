@@ -10,8 +10,6 @@ import { type FlagRow, evaluateFlagRow } from './flag-scope.service';
  */
 
 export const ENGINE_FLAG_KEYS = [
-  'call_cockpit_v1',
-  'call_cockpit_outcomes',
   'conversation_ownership_v1',
   'send_gateway_shadow',
   'send_gateway_enforced',
@@ -35,8 +33,6 @@ export const PAUSE_ORDER: readonly EngineFlagKey[] = [
   'lead_assignment_enforced',
   'lead_assignment_shadow',
   'call_priority_v2',
-  'call_cockpit_outcomes',
-  'call_cockpit_v1',
 ];
 
 /** Desligar qualquer uma destas reabriria caminho sem gateway, dono ou saude: nao fazem parte da pausa. */

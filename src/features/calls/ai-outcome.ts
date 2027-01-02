@@ -46,7 +46,7 @@ export interface AiOutcome {
   started_at?: string | null;
   error?: string | null;
   /**
-   * Marcado pelo cockpit (flag `call_cockpit_outcomes`) ao armar a ligação:
+   * Marcado ao armar a ligação:
    * resultado com baixa confiança NÃO é aplicado; vira exceção revisável.
    * Ausente = comportamento anterior (aplica sempre e só marca "Revisar").
    */

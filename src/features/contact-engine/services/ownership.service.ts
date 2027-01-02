@@ -10,7 +10,7 @@ import { isScopedFlagEnabled, type FlagScope } from './flag-scope.service';
  * Ownership canonico de conversa e evidencia de consentimento (PR05).
  *
  * Flag `conversation_ownership_v1` em `app_flags` (escopo GLOBAL, mesmo mecanismo
- * de `call_cockpit_v1`). Nasce desligada; em erro de leitura vale desligada.
+ * das demais flags do motor). Nasce desligada; em erro de leitura vale desligada.
  * Com a flag desligada NENHUMA escrita acontece e as leituras nao consultam
  * tabelas de dados (a leitura de acesso responde fail-closed com `flag_disabled`).
  *
